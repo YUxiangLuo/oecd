@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAsync } from "../labs/shared";
+import { SYSTEM_NAME } from "../product-copy";
 import type { AuthUser } from "../types";
 import { ReportsTab } from "./reports";
 import { QuizzesTab } from "./quizzes";
@@ -26,8 +27,7 @@ const NAV = [
 
 type TabKey = (typeof NAV)[number]["key"];
 
-/** Same product name as App's APP_TITLE (not imported: App imports this module). */
-const TEACHER_TITLE_SUFFIX = "教师工作台 · 供应链仿真系统 · GVC Simulation Lab";
+const TEACHER_TITLE_SUFFIX = `教师工作台 · ${SYSTEM_NAME}`;
 
 export function teacherDocumentTitle(tab: TabKey): string {
   return `${NAV.find((item) => item.key === tab)!.label} · ${TEACHER_TITLE_SUFFIX}`;

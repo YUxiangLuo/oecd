@@ -74,7 +74,7 @@ async def lifespan(_app: FastAPI):
         await anyio.to_thread.run_sync(classroom_db.shutdown)
 
 
-app = FastAPI(title="供应链仿真系统 API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="基于全球生产网络的国际供应链冲击虚拟仿真系统 API", version="0.2.0", lifespan=lifespan)
 
 
 @app.exception_handler(regression_service.RegressionRateLimited)

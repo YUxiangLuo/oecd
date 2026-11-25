@@ -1,6 +1,6 @@
 import { lazy, useLayoutEffect, useRef, type RefObject } from "react";
 import { AccountPasswordModal } from "./account-password";
-import { LogoMark } from "./brand";
+import { LogoMark, ResponsiveSystemName } from "./brand";
 import { oecdIcioDatasetLabel } from "./dataset-label";
 import { isDemoStudentUsername } from "./login";
 import { LazyView } from "./lazy-view";
@@ -38,9 +38,8 @@ export function AppBootSkeleton() {
     <div className="layout app-boot" role="region" aria-busy="true" aria-label="正在恢复实验">
       <header className="topbar">
         <LogoMark size={30} />
-        <div>
-          <h1>供应链仿真系统</h1>
-          <div className="sub">GVC SIMULATION LAB</div>
+        <div className="topbar-brand">
+          <ResponsiveSystemName as="h1" />
         </div>
         <div className="topbar-user app-boot-topbar">
           <span className="skeleton-block skeleton-course" />
@@ -125,9 +124,9 @@ function TeacherWorkspaceContent({
     <div className="layout">
       <header className="topbar">
         <LogoMark size={30} />
-        <div>
-          <h1>供应链仿真系统</h1>
-          <div className="sub">GVC SIMULATION LAB · 教师端</div>
+        <div className="topbar-brand">
+          <ResponsiveSystemName as="h1" />
+          <div className="sub">教师端</div>
         </div>
         <div className="topbar-user">
           <span className="muted">
@@ -185,9 +184,8 @@ export function StudentTopbar({
   return (
     <header className="topbar">
       <LogoMark size={30} />
-      <div>
-        <h1>供应链仿真系统</h1>
-        <div className="sub">GVC SIMULATION LAB</div>
+      <div className="topbar-brand">
+        <ResponsiveSystemName as="h1" />
       </div>
       <div className="topbar-user">
         <span className="muted">

@@ -25,7 +25,7 @@ test("each teacher tab titles the window, and the students table explains 最近
   try {
     render(<TeacherReviewGuardProvider><TeacherDashboard user={{ username: "teacher", name: "老师", role: "teacher" }} /></TeacherReviewGuardProvider>);
     await waitFor(() => expect(document.title).toBe(teacherDocumentTitle("students")));
-    expect(document.title).toBe("学生与进度 · 教师工作台 · 供应链仿真系统 · GVC Simulation Lab");
+    expect(document.title).toBe("学生与进度 · 教师工作台 · 基于全球生产网络的国际供应链冲击虚拟仿真系统");
     expect(screen.getByText("创建账号、分配班级并查看学生已完成的步骤")).toBeTruthy();
 
     const header = screen.getByRole("columnheader", { name: "最近操作" });
@@ -34,7 +34,7 @@ test("each teacher tab titles the window, and the students table explains 最近
     expect((await screen.findByText(row.display_name)).closest("td")?.className).toContain("student-name-cell");
 
     fireEvent.click(screen.getByRole("button", { name: /^学期与班级/ }));
-    expect(document.title).toBe("学期与班级 · 教师工作台 · 供应链仿真系统 · GVC Simulation Lab");
+    expect(document.title).toBe("学期与班级 · 教师工作台 · 基于全球生产网络的国际供应链冲击虚拟仿真系统");
   } finally {
     spies.forEach((spy) => spy.mockRestore());
   }

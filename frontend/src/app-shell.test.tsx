@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { CourseSidebar, NarrowWindowNotice, StepFooter, StepHeader, StudentTopbar } from "./app-shell";
+import { SYSTEM_NAME, SYSTEM_SHORT_NAME } from "./product-copy";
 import type { StepsResponse } from "./types";
 
 afterEach(cleanup);
@@ -170,4 +171,15 @@ test("a demo student's password button keeps its name and explains why it cannot
 test("the narrow-window notice says what to do in one line", () => {
   render(<NarrowWindowNotice />);
   expect(screen.getByRole("note").textContent).toBe("窗口较窄：请左右滚动，或放宽窗口、缩小浏览器缩放");
+});
+
+test("student topbar exposes the full system name with a compact variant for narrow widths", () => {
+  const ref = { current: null };
+  const { container } = render(<StudentTopbar user={{ username: "student01", name: "学生", role: "student" }} meta={null}
+    introTriggerRef={ref} passwordTriggerRef={ref} onShowIntro={() => {}} onRequestPasswordChange={() => {}} onLogout={() => {}} />);
+  const heading = screen.getByRole("heading", { level: 1, name: SYSTEM_NAME });
+  expect(heading.getAttribute("title")).toBe(SYSTEM_NAME);
+  expect(container.querySelector(".brand-name-full")?.textContent).toBe(SYSTEM_NAME);
+  expect(container.querySelector(".brand-name-short")?.textContent).toBe(SYSTEM_SHORT_NAME);
+  expect(screen.getByRole("img", { name: SYSTEM_NAME })).toBeTruthy();
 });

@@ -3,11 +3,12 @@
  * 顶栏 / 登录页 / 系统介绍共用,尺寸由 size 控制。
  */
 import { useId } from "react";
+import { SYSTEM_NAME, SYSTEM_SHORT_NAME } from "./product-copy";
 
 export function LogoMark({ size = 32 }: { size?: number }) {
   const gid = useId();
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="供应链仿真系统">
+    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label={SYSTEM_NAME}>
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#34309f" />
@@ -28,5 +29,16 @@ export function LogoMark({ size = 32 }: { size?: number }) {
       <circle cx="24" cy="17" r="4" fill="#ffffff" />
       <circle cx="35" cy="27" r="3.4" fill="#ffb454" />
     </svg>
+  );
+}
+
+/** Shows the full system name on standard desktop widths and switches to the short name where horizontal space is tight. */
+export function ResponsiveSystemName({ as = "span", className }: { as?: "h1" | "span"; className?: string }) {
+  const Tag = as;
+  return (
+    <Tag className={className} title={SYSTEM_NAME} aria-label={SYSTEM_NAME}>
+      <span className="brand-name-full" aria-hidden="true">{SYSTEM_NAME}</span>
+      <span className="brand-name-short" aria-hidden="true">{SYSTEM_SHORT_NAME}</span>
+    </Tag>
   );
 }

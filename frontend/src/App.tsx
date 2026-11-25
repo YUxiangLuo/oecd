@@ -15,13 +15,14 @@ import {
 import { AppBootSkeleton, NarrowWindowNotice, TeacherWorkspace } from "./app-shell";
 import { AUTH_TOKEN_KEY, api, getActiveAuthToken, isApiErrorStatus, setActiveAuthToken } from "./api";
 import { LoginPage } from "./login";
+import { SYSTEM_NAME } from "./product-copy";
 import { resetStepScroller } from "./step-navigation";
 import { StudentWorkspace } from "./student-workspace";
 import type { AuthUser, Meta, StepsResponse, StepStateApi } from "./types";
 import { expiredLoginNotice, hasKeptEdits, SAVE_RETRY_DELAYS_MS, useSession } from "./use-session";
 import { userFacingRequestError } from "./user-facing-error";
 
-const APP_TITLE = "供应链仿真系统 · GVC Simulation Lab";
+const APP_TITLE = SYSTEM_NAME;
 
 /** One layout for the three start-up failures: a heading, what failed, what is kept, and the actions. */
 function BootFailure({ title, message, note, primary, secondary }: {

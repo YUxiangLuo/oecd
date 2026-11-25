@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, isApiErrorStatus } from "./api";
 import { LogoMark } from "./brand";
-import { PRODUCT_SUMMARY, PRODUCT_TITLE } from "./product-copy";
+import { PRODUCT_SUMMARY, PRODUCT_TITLE, SYSTEM_NAME } from "./product-copy";
 import type { LoginResponse } from "./types";
 import { userFacingRequestError } from "./user-facing-error";
 
@@ -353,10 +353,7 @@ export function LoginPage({ notice, username: returningUsername, onLogin }: {
         <NetBackdrop />
         <div className="login-brand-head">
           <LogoMark size={42} />
-          <div>
-            <div className="login-wordmark">供应链仿真系统</div>
-            <div className="login-wordmark-en">GVC SIMULATION LAB</div>
-          </div>
+          <div className="login-wordmark">{SYSTEM_NAME}</div>
         </div>
 
         <div className="login-hero">

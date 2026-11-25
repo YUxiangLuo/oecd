@@ -2,9 +2,9 @@
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./a11y";
-import { LogoMark } from "./brand";
+import { LogoMark, ResponsiveSystemName } from "./brand";
 import { icioDatasetName } from "./dataset-label";
-import { PRODUCT_SUMMARY } from "./product-copy";
+import { PRODUCT_SUMMARY, SYSTEM_NAME } from "./product-copy";
 import type { AuthUser, Meta, StepsResponse } from "./types";
 import "./intro.css";
 
@@ -71,7 +71,7 @@ export function IntroOverlay({ user, meta, stepsData, onDone, returnFocusRef }: 
   const scenes = [
     <section key={0} className="intro-scene">
       <p className="intro-eyebrow">全球价值链与贸易政策实验</p>
-      <h1 id={titleId} className="intro-title">供应链仿真系统</h1>
+      <h1 id={titleId} className="intro-title">{SYSTEM_NAME}</h1>
       <p className="intro-lede">{PRODUCT_SUMMARY}</p>
       <div className="intro-cards">
         <article><span>研究对象</span><h3>跨国生产分工</h3><p>识别投入来源、产品去向与经济体之间的生产联系。</p></article>
@@ -136,7 +136,7 @@ export function IntroOverlay({ user, meta, stepsData, onDone, returnFocusRef }: 
     </section>,
   ];
   return createPortal(<div ref={dialogRef} className="intro-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-    <header className="intro-header"><div className="intro-brand"><LogoMark size={32} /><span>供应链仿真系统</span></div><span className="intro-header-label">实验导览</span><button ref={skipRef} type="button" className="intro-skip" aria-label="跳过介绍" onClick={() => onDone()}>跳过介绍 <span aria-hidden="true">×</span></button></header>
+    <header className="intro-header"><div className="intro-brand"><LogoMark size={32} /><ResponsiveSystemName /></div><span className="intro-header-label">实验导览</span><button ref={skipRef} type="button" className="intro-skip" aria-label="跳过介绍" onClick={() => onDone()}>跳过介绍 <span aria-hidden="true">×</span></button></header>
     <div ref={contentRef} className="intro-content">{scenes[scene]}</div>
     <footer className="intro-footer">
       <button type="button" className="intro-nav" disabled={scene === 0} onClick={() => setScene(s => s - 1)}>← 上一页</button>

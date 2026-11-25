@@ -1,7 +1,7 @@
 import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./a11y";
-import { LogoMark } from "./brand";
+import { LogoMark, ResponsiveSystemName } from "./brand";
 import type { ClassroomReport, ReportReviewEstimate } from "./types";
 import "./intro.css";
 import "./report-finish.css";
@@ -45,7 +45,7 @@ export function ReportOutro({ report, onClose, onExport, onViewReport, onReturnS
   const draft = report.state === "draft";
   const returnLink = (step: number) => onReturnStep && <button type="button" className="outro-step-link" onClick={() => onReturnStep(step)}>返回步骤 {step} →</button>;
   return createPortal(<div ref={containerRef} className="intro-overlay report-outro" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-    <header className="intro-header"><div className="intro-brand"><LogoMark size={32} /><span>供应链仿真系统</span></div><span className="intro-header-label">实验总结</span><button type="button" className="intro-skip" aria-label="关闭回执" onClick={onClose}>关闭 <span aria-hidden="true">×</span></button></header>
+    <header className="intro-header"><div className="intro-brand"><LogoMark size={32} /><ResponsiveSystemName /></div><span className="intro-header-label">实验总结</span><button type="button" className="intro-skip" aria-label="关闭回执" onClick={onClose}>关闭 <span aria-hidden="true">×</span></button></header>
     <div className="intro-content"><main className="outro-page">
       <p className="intro-eyebrow">报告提交与评阅</p>
       <h1 id={titleId} ref={headingRef} tabIndex={-1} className="intro-title">{draft ? "报告草稿 · 尚未提交" : graded ? "报告已评阅" : "报告已提交"}</h1>

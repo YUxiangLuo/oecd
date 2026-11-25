@@ -33,7 +33,7 @@ const body = pages.map((markdown, index) => {
     children: markdown,
   }));
   return `<section class="sheet${index === 0 ? " cover" : ""}" id="page-${index + 1}">
-    <header><span>GVC SIMULATION LAB</span><span>学生实验手册 · 操作与记录</span></header>
+    <header><span>国际供应链冲击仿真系统</span><span>学生实验手册 · 操作与记录</span></header>
     <article>${content}${index === 0 ? route : ""}</article>
     <footer><span>全球生产网络与国际供应链冲击</span><span>${String(index + 1).padStart(2, "0")} / ${pages.length}</span></footer>
   </section>`;

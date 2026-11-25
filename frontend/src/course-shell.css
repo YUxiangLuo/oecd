@@ -393,6 +393,8 @@ button.footer-next:hover { text-decoration: underline; }
   .sidebar-head { padding: 16px 16px 12px; }
   .topbar { height: auto; min-height: 56px; flex-wrap: wrap; row-gap: 6px; padding: 8px 16px; }
   .topbar-user { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; min-width: 0; }
+  .brand-name-full { display: none; }
+  .brand-name-short { display: inline; }
   .step-header-bar { flex-wrap: wrap; gap: 8px 16px; padding: 12px 20px; }
   .step-header-bar .big-num { font-size: 34px; }
   /* The title keeps a line of its own width; the buttons move under it rather than off screen. */

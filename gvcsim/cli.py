@@ -15,7 +15,7 @@ import sys
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="gvcsim", description="供应链仿真系统 CLI")
+    parser = argparse.ArgumentParser(prog="gvcsim", description="基于全球生产网络的国际供应链冲击虚拟仿真系统 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("download", help="下载 OECD ICIO 数据")
