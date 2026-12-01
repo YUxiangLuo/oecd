@@ -56,6 +56,8 @@ import { AddCountryControl } from "./add-country";
 import { comparisonCards, compositionCards, industryCards, positioningCards, ReadingCards, segmentCards } from "./reading-cards";
 import { Dumbbell, IndustryDotPlot, StackedAreaFacets } from "./theme-charts";
 import { CAT } from "../../../viz/shared";
+import { EconomyGeoGrid, type EconomyGeoTileDatum } from "../../../viz/economy-geo-grid";
+import { showToast } from "../../../toast";
 import { cjkSpace, unitText } from "../../../format";
 import { DOMESTIC_SEGMENTS_IDENTITY_NOTE } from "../../../production-length-notes";
 import { NEGATIVE_VALUE_ADDED_NOTE } from "../../../value-added-notes";
@@ -206,6 +208,7 @@ export function IndicatorExplorer({
   // Trails need country-level rows, so an industry scope turns them off.
   const trail = Boolean(selection.trail) && !industry;
   const [amountMode, setAmountMode] = useState(false);
+  const [comparisonDisplay, setComparisonDisplay] = useState<"bars" | "geo">("bars");
   // Step 8 段长度对照: the three segments, forward (PLv) against backward (PLy).
   const LENGTH_SEGMENTS = [
     { key: "domestic", label: "纯国内段", forward: "PLv_D", backward: "PLy_D" },
@@ -217,6 +220,26 @@ export function IndicatorExplorer({
   const others = selection.others ?? [];
   const view: IndicatorView = selection.view;
   const selected = selectionEntities(selection);
+  /** Click-to-compare toggle from charts/geo-grid: pure browsing state (`browse_selection`), never auto-records material. */
+  const toggleCompareCountry = (country: string) => {
+    if (!countries.includes(country)) return;
+    if (country === first) {
+      showToast(`${countryLabel(country)} 是当前国家 A，可在上方“国家 A”下拉框更换`, "info");
+      return;
+    }
+    if (others.includes(country)) {
+      selectOthers(others.filter((item) => item !== country));
+      showToast(`已移出对比：${countryLabel(country)}`, "info");
+      return;
+    }
+    if (selected.length >= MAX_ENTITIES) {
+      showToast(`最多同时对比 ${MAX_ENTITIES} 个国家，请先点击已选国家将其移出`, "info");
+      return;
+    }
+    const next = [...others, country];
+    selectOthers(next);
+    showToast(`已加入对比：${countryLabel(country)}（当前 ${1 + next.length}/${MAX_ENTITIES} 国）`, "info");
+  };
   const range = years.filter((value) => value >= start && value <= end);
   const timeView =
     view === "trend" || view === "evolution" || view === "directions";
@@ -1045,31 +1068,98 @@ export function IndicatorExplorer({
                 years={chartYears}
               />
             </>}
-          {view === "comparison" && !industry && referenceFor(metric)[0] && (
-            <>
-              <DistributionStrip
-                rows={rows}
-                metric={metric}
-                unit={unit(metric)}
-                label={label(metric)}
-                year={year}
-                highlight={selected}
-                distribution={referenceFor(metric)[0]}
-              />
-              <h4>{label(metric)}排名 · 前 20 与所选国家</h4>
-              <RankBarChart
-                rows={finiteBy(exploreRows, metric)
-                  .sort((a, b) => (b[metric] as number) - (a[metric] as number))
-                  .filter((row, index) => index < 20 || selected.includes(String(row.country)))}
-                metricKey={metric}
-                label={label(metric)}
-                format={unit(metric) === "%" ? "pct" : unit(metric) === "百万美元" ? "amount" : "number"}
-                highlight={new Set(selected)}
-                highlightColors={Object.fromEntries(selected.map((country, index) => [country, CAT[index]]))}
-              />
-              <ReadingCards label="对比读数" cards={comparisonCards({ rows: scoped, countries: selected, metric, label: label(metric), unit: unit(metric), year, industry, distribution: referenceFor(metric).find((item) => item.year === year), reasonFor: shareReason })} />
-            </>
-          )}
+          {view === "comparison" && !industry && referenceFor(metric)[0] && (() => {
+            const dist = referenceFor(metric)[0];
+            const isDivergingMetric = metric === "GVCPs" || metric === "Pos_TPL";
+            const metricUnit = unit(metric);
+            const fmtMetric = (value: number) =>
+              `${indicatorNumber(value, metricUnit)}${metricUnit === "百万美元" ? " 百万美元" : ""}`;
+            const geoItems: Record<string, EconomyGeoTileDatum> = {};
+            for (const row of exploreRows) {
+              const code = String(row.country ?? "");
+              if (!code || code === "ROW") continue;
+              const raw = row[metric];
+              const value = finiteValue(raw) ? raw : null;
+              const rank = dist.ranks[code];
+              geoItems[code] = {
+                value,
+                formatted: value === null ? "无法计算" : fmtMetric(value),
+                statusLabel: rank != null ? `第 ${rank}/${dist.n} 位` : undefined,
+              };
+            }
+            const selectedColors = Object.fromEntries(selected.map((country, index) => [country, CAT[index]]));
+            return (
+              <>
+                <div className="controls viz-modes" style={{ marginBottom: 10 }}>
+                  <div className="seg" role="group" aria-label="国家对比展示方式">
+                    <button
+                      type="button"
+                      className={comparisonDisplay === "bars" ? "on" : undefined}
+                      aria-pressed={comparisonDisplay === "bars"}
+                      onClick={() => setComparisonDisplay("bars")}
+                    >
+                      分布与排名
+                    </button>
+                    <button
+                      type="button"
+                      className={comparisonDisplay === "geo" ? "on" : undefined}
+                      aria-pressed={comparisonDisplay === "geo"}
+                      onClick={() => setComparisonDisplay("geo")}
+                    >
+                      地理分布
+                    </button>
+                  </div>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    点击任意经济体可直接加入或移出对比（最多 {MAX_ENTITIES} 国，不自动记录材料）
+                  </span>
+                </div>
+                {comparisonDisplay === "geo" ? (
+                  <EconomyGeoGrid
+                    title={`${year} 年 · ${label(metric)}地理分布`}
+                    subtitle={
+                      isDivergingMetric
+                        ? "以 1.0 为界发散着色：橙色偏上游（> 1），蓝色偏下游（< 1）；点击或按回车可切换对比国家。"
+                        : "颜色深浅表示该经济体当年的指标水平；点击或按回车可切换对比国家。"
+                    }
+                    metricLabel={label(metric)}
+                    mode={isDivergingMetric ? "diverging" : "sequential"}
+                    pivot={1}
+                    items={geoItems}
+                    selected={selected}
+                    selectedColors={selectedColors}
+                    onSelect={toggleCompareCountry}
+                    formatValue={fmtMetric}
+                  />
+                ) : (
+                  <>
+                    <DistributionStrip
+                      rows={rows}
+                      metric={metric}
+                      unit={metricUnit}
+                      label={label(metric)}
+                      year={year}
+                      highlight={selected}
+                      distribution={dist}
+                      onSelectCountry={toggleCompareCountry}
+                    />
+                    <h4>{label(metric)}排名 · 前 20 与所选国家</h4>
+                    <RankBarChart
+                      rows={finiteBy(exploreRows, metric)
+                        .sort((a, b) => (b[metric] as number) - (a[metric] as number))
+                        .filter((row, index) => index < 20 || selected.includes(String(row.country)))}
+                      metricKey={metric}
+                      label={label(metric)}
+                      format={metricUnit === "%" ? "pct" : metricUnit === "百万美元" ? "amount" : "number"}
+                      highlight={new Set(selected)}
+                      highlightColors={selectedColors}
+                      onSelectEntity={toggleCompareCountry}
+                    />
+                  </>
+                )}
+                <ReadingCards label="对比读数" cards={comparisonCards({ rows: scoped, countries: selected, metric, label: label(metric), unit: metricUnit, year, industry, distribution: referenceFor(metric).find((item) => item.year === year), reasonFor: shareReason })} />
+              </>
+            );
+          })()}
           {view === "positioning" && (
             <>
               <h4>定位图 · {exploreYear} 年全部经济体{industry ? ` · ${sectorLabel(industry)}` : ""}</h4>
@@ -1094,6 +1184,7 @@ export function IndicatorExplorer({
                 highlight={new Set(selected)}
                 highlightColors={Object.fromEntries(selected.map((country, index) => [country, CAT[index]]))}
                 trails={trails}
+                onSelectEntity={toggleCompareCountry}
               />
               <ReadingCards label="定位读数" cards={positioningCards({ reference, countries: selected, xKey: axes.x, yKey: axes.y, xLabel: label(axes.x), yLabel: label(axes.y), xFormat: formatOf(axes.x), yFormat: formatOf(axes.y), xScale: axes.xScale, industry, reasonFor: (country) => {
                 const reasons = [axes.x, axes.y].flatMap((key) => {

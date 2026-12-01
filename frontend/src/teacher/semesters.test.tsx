@@ -207,3 +207,19 @@ test("a name is saved with each inner run of spaces as one, as the server compar
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(names).toEqual(["r5-d 2026 秋季 （测试）"]));
 });
+
+test("查看学生 jumps to the class roster when onViewStudents is supplied", async () => {
+  const semester: AcademicSemester = {
+    id: 4, name: "2026 秋", is_active: true, student_count: 5, created_at: "2026-09-24",
+    classes: [{ id: 19, term_id: 4, name: "国贸1班", is_active: true, student_count: 5, created_at: "2026-09-24" }],
+  };
+  const list = spyOn(api.classroom, "semesters").mockResolvedValue({ semesters: [semester] });
+  const jumped: [number, number][] = [];
+  try {
+    render(<SemestersTab onViewStudents={(termId, classId) => jumped.push([termId, classId])} />);
+    fireEvent.click(await screen.findByRole("button", { name: "查看学生：2026 秋 · 国贸1班" }));
+    expect(jumped).toEqual([[4, 19]]);
+  } finally {
+    list.mockRestore();
+  }
+});

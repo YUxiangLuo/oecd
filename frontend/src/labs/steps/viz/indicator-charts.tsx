@@ -853,6 +853,7 @@ export function DistributionStrip({
   year,
   highlight,
   distribution,
+  onSelectCountry,
 }: {
   rows: Row[];
   metric: string;
@@ -861,6 +862,8 @@ export function DistributionStrip({
   year: number;
   highlight: string[];
   distribution: YearDistribution;
+  /** Optional click/keyboard toggle handler to add or remove an economy from comparison. */
+  onSelectCountry?: (country: string) => void;
 }) {
   const { wrapRef, Tip, show, showFor, hide } = useHoverTip();
   const [hovered, setHovered] = useState<string | null>(null);
@@ -908,6 +911,7 @@ export function DistributionStrip({
     ["", countryLabel(country)],
     [label, reading(value)],
     ["名次（从高到低）", rankText(distribution.ranks[country], distribution.ties?.[country], distribution.n) ?? NO_RANK],
+    ...(onSelectCountry ? [["操作", highlight.includes(country) ? "点击移出对比" : "点击加入对比"] as TipLine] : []),
   ];
   return (
     <section aria-label={`${year} 年${label}全球分布`}>
@@ -932,6 +936,8 @@ export function DistributionStrip({
           <g
             key={point.country}
             data-hit={point.country}
+            style={onSelectCountry ? { cursor: "pointer" } : undefined}
+            onClick={onSelectCountry ? () => onSelectCountry(point.country) : undefined}
             onMouseMove={(event) => { setHovered(point.country); show(event, linesFor(point.country, point.value)); }}
           >
             {/* The hit area is larger than the dot, so a reader only has to be close. */}
@@ -956,6 +962,14 @@ export function DistributionStrip({
             tabIndex={0}
             role="graphics-symbol"
             aria-label={point.text}
+            style={onSelectCountry ? { cursor: "pointer" } : undefined}
+            onClick={onSelectCountry ? () => onSelectCountry(point.country) : undefined}
+            onKeyDown={onSelectCountry ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onSelectCountry(point.country);
+              }
+            } : undefined}
             onMouseMove={(event) => { setHovered(point.country); show(event, linesFor(point.country, point.value)); }}
             onFocus={(event) => showFor(event.currentTarget, linesFor(point.country, point.value))}
             onBlur={hide}

@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from "bun:test";
 
-import { api, getActiveAuthToken, requestFailedMessage, setActiveAuthToken, validationErrorMessage, withQuery } from "./api";
+import { api, clearReleaseConstantCache, getActiveAuthToken, requestFailedMessage, setActiveAuthToken, validationErrorMessage, withQuery } from "./api";
 import { emptySession } from "./session-store";
 import type { AuthUser } from "./types";
 
@@ -423,6 +423,153 @@ describe("errors the server does not explain", () => {
       await expect(api.classroom.submitReport()).rejects.toThrow("提交内容不符合要求，请检查输入后重试。");
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("teacher classroom upgrade endpoints", () => {
+  test("exportStudentsCsv sends Bearer auth, builds filtered query, decodes UTF-8 filename*, and handles ASCII/default fallback", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalActive = getActiveAuthToken();
+    const calls: { url: string; auth: string | null }[] = [];
+    setActiveAuthToken("teacher-token");
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, auth: new Headers(init?.headers).get("Authorization") });
+      if (calls.length === 1) {
+        return new Response("\uFEFF姓名,分数\n张三,90\n", {
+          status: 200,
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": `attachment; filename="fallback.csv"; filename*=UTF-8''${encodeURIComponent("学生进度与成绩-2026秋.csv")}`,
+          },
+        });
+      }
+      if (calls.length === 2) {
+        return new Response("a,b\n", {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="ascii-export.csv"' },
+        });
+      }
+      return new Response("a,b\n", { status: 200 });
+    }) as typeof fetch;
+    try {
+      const first = await api.classroom.exportStudentsCsv({
+        term_id: 1,
+        class_id: 11,
+        q: "张",
+        status: "pending",
+        step_missing: 10,
+      });
+      expect(calls[0]).toEqual({
+        url: "/api/classroom/students/export?term_id=1&class_id=11&q=%E5%BC%A0&status=pending&step_missing=10",
+        auth: "Bearer teacher-token",
+      });
+      expect(first.filename).toBe("学生进度与成绩-2026秋.csv");
+      expect(await first.blob.text()).toContain("张三,90");
+
+      const second = await api.classroom.exportStudentsCsv({ status: "all", q: "" });
+      expect(calls[1].url).toBe("/api/classroom/students/export");
+      expect(second.filename).toBe("ascii-export.csv");
+
+      const third = await api.classroom.exportStudentsCsv();
+      expect(third.filename).toBe("学生进度与成绩.csv");
+    } finally {
+      globalThis.fetch = originalFetch;
+      setActiveAuthToken(originalActive);
+    }
+  });
+
+  test("exportStudentsCsv expires active auth on 401 and surfaces Chinese error on 422", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalActive = getActiveAuthToken();
+    let expired = 0;
+    const onExpired = () => { expired += 1; };
+    globalThis.addEventListener("gvcsim-auth-expired", onExpired);
+    try {
+      setActiveAuthToken("t-exp");
+      globalThis.fetch = (async () => new Response(JSON.stringify({ detail: "登录已过期" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      })) as unknown as typeof fetch;
+      await expect(api.classroom.exportStudentsCsv()).rejects.toThrow("登录已过期");
+      expect(expired).toBe(1);
+      expect(getActiveAuthToken()).toBeNull();
+
+      globalThis.fetch = (async () => new Response(JSON.stringify({ detail: "状态参数无效" }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      })) as unknown as typeof fetch;
+      await expect(api.classroom.exportStudentsCsv({ step_missing: 99 })).rejects.toThrow("状态参数无效");
+    } finally {
+      globalThis.removeEventListener("gvcsim-auth-expired", onExpired);
+      globalThis.fetch = originalFetch;
+      setActiveAuthToken(originalActive);
+    }
+  });
+
+  test("studentProgress and batchEnrollment call the expected classroom endpoints with Bearer auth", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalActive = getActiveAuthToken();
+    const calls: { url: string; method: string; auth: string | null; body: unknown }[] = [];
+    setActiveAuthToken("teacher-tok");
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        auth: new Headers(init?.headers).get("Authorization"),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await api.classroom.studentProgress(42);
+      await api.classroom.batchEnrollment({ account_ids: [1, 2], term_id: 3, class_id: 11 });
+      expect(calls).toEqual([
+        { url: "/api/classroom/students/42/progress", method: "GET", auth: "Bearer teacher-tok", body: null },
+        {
+          url: "/api/classroom/students/batch-enrollment",
+          method: "POST",
+          auth: "Bearer teacher-tok",
+          body: { account_ids: [1, 2], term_id: 3, class_id: 11 },
+        },
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      setActiveAuthToken(originalActive);
+    }
+  });
+
+  test("industryTrends and teachingIndustries encode query params and cache release-constant default calls", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalActive = getActiveAuthToken();
+    const urls: string[] = [];
+    setActiveAuthToken("student-tok");
+    clearReleaseConstantCache();
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await api.industryTrends({ country: "CHN", metric: "export_exposure_usa", postWindow: "pre_covid" });
+      await api.teachingIndustries();
+      await api.teachingIndustries(); // cached via getOnce
+      await api.teachingIndustries("CAN"); // scoped country bypasses default cache
+      expect(urls).toEqual([
+        "/api/indicators/industry-trends?country=CHN&metric=export_exposure_usa&post_window=pre_covid",
+        "/api/regression/teaching-industries",
+        "/api/regression/teaching-industries?country=CAN",
+      ]);
+    } finally {
+      clearReleaseConstantCache();
+      globalThis.fetch = originalFetch;
+      setActiveAuthToken(originalActive);
     }
   });
 });

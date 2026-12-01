@@ -3,9 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   StepTaskCard,
   STEP_MATERIAL_ACTION_ID,
+  STEP_QUIZ_ACTION_ID,
+  focusStepMaterial,
   focusStepPrimaryAction,
+  focusStepQuiz,
   materialStatusForStep,
   reportMaterialStatus,
+  stepFlowGuide,
   stepPrimaryActionLabel,
   stepTaskTitleId,
 } from "./step-task-card";
@@ -33,6 +37,7 @@ describe("shared step task card", () => {
   test("keeps application navigation and task chrome out of the step-15 printed report", async () => {
     const styles = await Bun.file(new URL("./styles.css", import.meta.url)).text();
     const printRules = styles.slice(styles.indexOf("@media print"));
+    expect(printRules).toMatch(/\.course-stage-stepper,?\s*[\s\S]*?display:\s*none\s*!important/);
     expect(printRules).toMatch(/\.step-task-card,?\s*[\s\S]*?display:\s*none\s*!important/);
     expect(printRules).toMatch(/\.skip-to-step-content,?\s*[\s\S]*?display:\s*none\s*!important/);
   });
@@ -224,5 +229,110 @@ describe("shared step task card", () => {
       expect(document.activeElement).toBe(details);
       expect(scrolled?.top).toBe(538);
     } finally { content.remove(); }
+  });
+
+  test("stepFlowGuide tracks 3-phase progress for steps 1–14 and step 15 with accurate next actions", () => {
+    const vizStep = { n: 6, lab: "viz" as const };
+    const regStep = { n: 11, lab: "reg" as const };
+    const indStep = { n: 2, lab: "ind" as const };
+    const repStep = { n: 15, lab: "rep" as const };
+    const nextStep = { n: 7, title: "生产可视化" };
+
+    // Viz step missing material -> phase 1 active, action points to chart recording.
+    const g1 = stepFlowGuide({ step: vizStep, complete: false, materialStatus: "missing", nextStep });
+    expect(g1.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["准备材料:active", "理解题:pending", "下一步:pending"]);
+    expect(g1.action).toEqual({ kind: "material", label: "去记录图表材料" });
+
+    // Reg step missing material -> action points to running default regression.
+    const gReg = stepFlowGuide({ step: regStep, complete: false, materialStatus: "missing", nextStep: { n: 12, title: "生产回归" } });
+    expect(gReg.action).toEqual({ kind: "material", label: "去运行默认回归" });
+
+    // Material ready, quiz incomplete -> phase 2 active, action points to quiz.
+    const g2 = stepFlowGuide({ step: indStep, complete: false, materialStatus: "ready", nextStep: { n: 3, title: "生产分解" } });
+    expect(g2.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["准备材料:done", "理解题:active", "下一步:pending"]);
+    expect(g2.action).toEqual({ kind: "quiz", label: "去答理解题" });
+
+    // Both ready -> phase 3 active, action navigates to next step.
+    const g3 = stepFlowGuide({ step: vizStep, complete: true, materialStatus: "ready", nextStep });
+    expect(g3.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["准备材料:done", "理解题:done", "下一步:active"]);
+    expect(g3.action).toEqual({ kind: "next", label: "前往步骤 7 →" });
+
+    // Checking/saving hides transient jump button.
+    expect(stepFlowGuide({ step: vizStep, complete: false, materialStatus: "checking", nextStep }).action).toBeNull();
+    expect(stepFlowGuide({ step: vizStep, complete: false, materialStatus: "saving", nextStep }).action).toBeNull();
+
+    // Step 15 progression: earlier missing -> analysis missing -> draft -> submit -> submitted.
+    const r0 = stepFlowGuide({ step: repStep, complete: false, materialStatus: "missing", earlierMissingCount: 2 });
+    expect(r0.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["补齐材料与分析:active", "生成草稿:pending", "提交报告:pending"]);
+    expect(r0.action).toEqual({ kind: "material", label: "查看缺项清单" });
+
+    const r1 = stepFlowGuide({ step: repStep, complete: false, materialStatus: "missing", earlierMissingCount: 0 });
+    expect(r1.action).toEqual({ kind: "report-analysis", label: "去填写分析" });
+
+    const r2 = stepFlowGuide({ step: repStep, complete: false, materialStatus: "ready", earlierMissingCount: 0, reportExists: false });
+    expect(r2.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["补齐材料与分析:done", "生成草稿:active", "提交报告:pending"]);
+    expect(r2.action).toEqual({ kind: "report-draft", label: "去生成草稿" });
+
+    const r3 = stepFlowGuide({ step: repStep, complete: false, materialStatus: "ready", earlierMissingCount: 0, reportExists: true, reportCurrent: true });
+    expect(r3.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["补齐材料与分析:done", "生成草稿:done", "提交报告:active"]);
+    expect(r3.action).toEqual({ kind: "report-submit", label: "去提交报告" });
+
+    const r4 = stepFlowGuide({ step: repStep, complete: true, materialStatus: "ready", earlierMissingCount: 0, reportExists: true, reportCurrent: true });
+    expect(r4.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["补齐材料与分析:done", "生成草稿:done", "提交报告:done"]);
+    expect(r4.action).toBeNull();
+  });
+
+  test("focusStepMaterial targets the viz record button, regression run button, material card, and quiz anchor", () => {
+    runtime.window = { matchMedia: () => ({ matches: true }) as MediaQueryList };
+    const content = document.createElement("div");
+    content.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+    let lastScrollTop = -1;
+    content.scrollTo = ((opts: ScrollToOptions) => { lastScrollTop = opts.top ?? -1; }) as typeof content.scrollTo;
+
+    const runCard = document.createElement("div");
+    runCard.className = "reg-run-card";
+    const runBtn = document.createElement("button");
+    runBtn.className = "run-btn";
+    runBtn.getBoundingClientRect = () => ({ top: 420 }) as DOMRect;
+    runCard.append(runBtn);
+
+    const materialCard = document.createElement("section");
+    materialCard.id = STEP_MATERIAL_ACTION_ID;
+    materialCard.className = "material-card";
+    materialCard.tabIndex = -1;
+    materialCard.getBoundingClientRect = () => ({ top: 560 }) as DOMRect;
+    const recordBtn = document.createElement("button");
+    recordBtn.className = "material-card-action";
+    recordBtn.getBoundingClientRect = () => ({ top: 580 }) as DOMRect;
+    materialCard.append(recordBtn);
+
+    const quizAnchor = document.createElement("div");
+    quizAnchor.id = STEP_QUIZ_ACTION_ID;
+    const quizHeading = document.createElement("h3");
+    quizHeading.tabIndex = -1;
+    quizHeading.getBoundingClientRect = () => ({ top: 820 }) as DOMRect;
+    quizAnchor.append(quizHeading);
+
+    content.append(runCard, materialCard, quizAnchor);
+    document.body.append(content);
+    try {
+      expect(focusStepMaterial(content, { n: 11, lab: "reg" })).toBe(true);
+      expect(document.activeElement).toBe(runBtn);
+      expect(lastScrollTop).toBe(308);
+
+      expect(focusStepMaterial(content, { n: 6, lab: "viz" })).toBe(true);
+      expect(document.activeElement).toBe(recordBtn);
+      expect(lastScrollTop).toBe(468);
+
+      expect(focusStepMaterial(content, { n: 1, lab: "db" })).toBe(true);
+      expect(document.activeElement).toBe(materialCard);
+      expect(lastScrollTop).toBe(448);
+
+      expect(focusStepQuiz(content)).toBe(true);
+      expect(document.activeElement).toBe(quizHeading);
+      expect(lastScrollTop).toBe(708);
+    } finally {
+      content.remove();
+    }
   });
 });

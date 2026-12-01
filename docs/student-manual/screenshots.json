@@ -1,515 +1,537 @@
 {
-  "captured_on": "2026-10-17",
-  "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-  "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+  "captured_on": "2026-12-01",
+  "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+  "data_release": "4421c9966d4d45a98a7a941b63587f08",
   "simulation_contract": "step10-tariff-teaching-v13",
-  "code_state": "Mixed capture batches: top-level provenance identifies the retained 2026-10-17 batch; refreshed entries record their own 2026-10-18 or 2026-10-19 code state and release.",
+  "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
   "viewport": {
     "width": 1280,
     "height": 960
   },
   "code_sources_hash_rule": "SHA-256 of sorted sha256sum output for frontend/src and gvcsim .ts/.tsx/.css/.py files (Linux checkout).",
-  "code_sources_sha256": "a2bc41dfcbe7f22e0ac864d0302d893bc0d20a94f5c41d1953838eb9b7dc0aa2",
-  "source": "Manual 2.35: figure 17 refreshed with agent-browser on 2026-10-19 in the local demo build using a dedicated temporary account and public-API learning records. Other figures retain their documented capture batches; per-image entries are authoritative.",
-  "provenance_scope": "Mixed capture batches; per-image entries are authoritative for release, code state, account and hash.",
-  "capture_script_sha256": "bc5b6bed00e24a22e4abc56778b33251531e534d8909c520e679476e317bc008",
+  "code_sources_sha256": "02f5bcc1dcf7c8ad142b6fe46a5cf5297636c12419831c99d5f30f5ed3d8bad0",
+  "source": "Manual 2.36: all 20 figures freshly recaptured on 2026-12-01 via capture-student-manual.ts (agent-browser over CDP) against an isolated non-demo classroom build (gvclab_manual_20261201_test, GVCSIM_DEMO_MODE=0, initial passwords rotated) with public-API seeded learning records for Steps 1-14 and live browser model comparison, report generation/submission, and example teacher grading.",
+  "provenance_scope": "Uniform capture batch (2026-12-01); all 20 screenshots share the same non-demo build, release and code state.",
+  "capture_script_sha256": "4cb005d6e89a34a262856c6b098b398d747a267cb89f5dda38af739f378f9897",
   "screenshots": [
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/00-login.png",
       "width": 1280,
       "height": 960,
-      "sha256": "ae4355ea1f696a08584996d4f47a3cca63b697ea0f28ff2028ac0b04698c7ddc",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "ab0b098b45284f8635089efc4b7b4f5932b965ebcb64f33391fdba124279c3a7",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "public-page",
       "account": null,
       "capture_note": "Public login page; demo prefill only in demo builds.",
       "data_sources": [
         {
-          "name": "Public application login page; no student data",
+          "name": "Public non-demo application login page; no student data",
           "production_data": false
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/15-material-gate.png",
       "width": 1280,
       "height": 960,
-      "sha256": "f12d2693ebb4d26367983aa540e790ef5c1005cc0329bb5e8468a24f38e4404a",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "6e8b9f36c6f18b6ba1189e94fc38fc9e1e33c1db8ec0dc40171eec2f93df4636",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "blank-account-browser",
-      "account": "manual-gate",
+      "account": "manual-gate-20261201",
       "capture_note": "Incomplete course: checklist and missing-item entry points.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         },
         {
           "name": "Course-generated tariff and regression teaching data, not observed policy effects",
           "production_data": false,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66",
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
           "version": "step10-tariff-teaching-v13"
         },
         {
-          "name": "Isolated classroom test account, authored report text and example grading",
+          "name": "Isolated non-demo classroom test account, authored report text and example grading",
           "production_data": false
         }
       ]
     },
     {
-      "captured_on": "2026-10-18",
-      "baseline_commit": "b0b55fd9adeee3eeab5b094ad21bb597138e2b01",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
       "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree based on b0b55fd9adeee3eeab5b094ad21bb597138e2b01; novice-review fixes applied, before commit.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/11-regression-setup.png",
       "width": 1280,
       "height": 960,
-      "sha256": "4073e3424a6410e2e7a394f36a9af1388c0e9187861a3ddee6f0dbe087d194d4",
-      "capture_url": "http://127.0.0.1:5173",
-      "capture_tool": "agent-browser",
-      "journey": "browser-test-classroom",
-      "account": "fix-entry-20261018-0847",
-      "capture_note": "Step 12 before running, with the sustained-X question and default model.",
+      "sha256": "af0566e7b41c14f7254e4c31f92e70c37c44f21e4ccf0550ade5dac3d04698ba",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "blank-account-browser",
+      "account": "manual-gate-20261201",
+      "capture_note": "Step 12 before running: taxed vs untaxed group chart and run button.",
       "data_sources": [
         {
-          "name": "Independent local test classroom; OECD ICIO indicators and course-generated tariff/regression data.",
-          "production_data": false
+          "name": "Course-generated tariff and regression teaching data, not observed policy effects",
+          "production_data": false,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
+          "version": "step10-tariff-teaching-v13"
         }
-      ],
-      "code_sources_sha256": "2775f8c77ed6b8a3efcfbc9b1e647fa59e28da978be90b9fcf28413106ac2829"
+      ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/01-icio.png",
       "width": 1280,
       "height": 960,
-      "sha256": "3e8f4102bfa9a330b6d42bb0846e3476665dcc646b63ebab752c065e2af435bc",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "1da57752e39d18935a26e6090fe7524cd0d250d2242a3dcce6d228917804b846",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 1 recorded cell.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/01-quiz.png",
       "width": 1280,
       "height": 960,
-      "sha256": "2f0e28d9feb5a3ec8ae6d730a73c98d8c7d5893ad9299520a05e70ee35477c31",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "b99af09fb48b8d47856c32c1012c4bc125bc1cb80b2dddd1afa0191979796fb4",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Understanding check (completed).",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/02-indicators.png",
       "width": 1280,
       "height": 960,
-      "sha256": "38d9d225f9b68550da51e4135ca42a92ad5d5ba8ce4efe37f38e6fe35a6469ba",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "13ef9ebc84d6d1cd723cea3f8264fa6a64f0301fa6bcd37ab986f6979ab53aa7",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 2 method intro with task card.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/03-indicators.png",
       "width": 1280,
       "height": 960,
-      "sha256": "bfa88b6f3dbc96a5e89006c9ee172b3b77f5413ea2c5036f547ca3a6a1a83ef4",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "cb77b4afbc7196f1f0eb1c44d6ca8faabcaf57f33302cf43ac34ee15451e4a88",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 3 hands-on decomposition.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/04-indicators.png",
       "width": 1280,
       "height": 960,
-      "sha256": "aad21b1fde83061590f6fcff10e795ec675b2e5d3b3a117508bf55229d83f511",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "cf1aae89ae9fc653d735042b194ba74593490d4afa04ed287236b26103bcc34b",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 4 length decomposition.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/05-indicators.png",
       "width": 1280,
       "height": 960,
-      "sha256": "16e6a5ef9a8fed3f20d615e167f8aca23aa2fb3dcb89b3ee4a2f90a65d7aad17",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "a57c04b1d691a78b846b7741461075ef8183e411a91ce1d7429323b1de5fd0ef",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 5 centrality table.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/06-visualization.png",
       "width": 1280,
       "height": 960,
-      "sha256": "fc9662bcb220b5301d92588bdc0988522c8d1f089d66bac14850166a80f45b35",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "4733dc72150d35482d5b025c5db28bac73fbaf525faea6e2d5f0f65a7abde09b",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 6 trend; materials were seeded through the public API. Browsing does not automatically replace report materials.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/07-visualization.png",
       "width": 1280,
       "height": 960,
-      "sha256": "f325761657e5abcdd4243294c1162b1944582cb97382d6a7992d262c602daea2",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "a51bf65147863eb0f58ff62c55d1112ba90f8251f2271978cc0ca3e2375d583a",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 7 production chart.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/08-visualization.png",
       "width": 1280,
       "height": 960,
-      "sha256": "98ad4f77a9faa6c151ab933db8c052645195433275a9a7cd74fe5c88872e0616",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "91e45144f6cbe18a940af4d5a03872ab6417f3f5ef7ff426549e2af6e03b3872",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 8 forward/backward lengths.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         }
       ]
     },
     {
-      "captured_on": "2026-10-18",
-      "baseline_commit": "5d07e21e3107b931a0880c73b3a70bfe034ebbd9",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
       "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree based on 5d07e21e3107b931a0880c73b3a70bfe034ebbd9; visualization review fixes applied, uncommitted.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/09-network.png",
       "width": 1280,
       "height": 960,
-      "sha256": "b1e1a8e6a052ce5a647376beb430869cf8e2f6aeab6925098bd427339f67705b",
-      "capture_url": "http://127.0.0.1:5173",
-      "capture_tool": "agent-browser",
-      "journey": "browser-test-classroom",
-      "account": "student08",
-      "capture_note": "Step 9 industry trend after removing the flow-versus-path scatter entry; demo account, CHN and USA, C26 betweenness, 2016–2020.",
+      "sha256": "568be48d40006435c5774ea2f367cdcf749c0d7eb95ac17a20054a56d4e41a69",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "api-seeded-then-browser",
+      "account": "manual-student-20261201",
+      "capture_note": "Step 9 two-country industry comparison.",
       "data_sources": [
         {
-          "name": "OECD ICIO 2023 observed indicators in an isolated local test classroom",
+          "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
           "release_id": "4421c9966d4d45a98a7a941b63587f08"
-        },
-        {
-          "name": "Local demo student account; no real classroom records",
-          "production_data": false
         }
-      ],
-      "code_sources_sha256": "5b346f4836ac012c8c6347a1587cf25f60fdbf52607b6f9983b0020477597e54"
+      ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/10-shocks.png",
       "width": 1280,
       "height": 960,
-      "sha256": "8714d18493103f15b951776df9d936756f32ca91c5d9ba484d7c753a56c1c6f1",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "21bc4affbd7470e1685ce78861b1fc0472f61e87cd7080fec40f69f8b87d9852",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Step 10 year table (Canada vs Australia, motor vehicles: w, τ, X, L1.X and the exchange-rate change) under the example, above the ranking of the taxed countries.",
       "data_sources": [
         {
           "name": "Course-generated tariff and regression teaching data, not observed policy effects",
           "production_data": false,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66",
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
+          "version": "step10-tariff-teaching-v13"
+        },
+        {
+          "name": "OECD ICIO 2023 observed indicators",
+          "production_data": true,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
+        }
+      ]
+    },
+    {
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
+      "simulation_contract": "step10-tariff-teaching-v13",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
+      "file": "screenshots/11-regression-result.png",
+      "width": 1280,
+      "height": 960,
+      "sha256": "52766e89bee7384e722ee273ff369646bddcbc57f1e8212a19cdad2d11cc356d",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "api-seeded-then-browser",
+      "account": "manual-student-20261201",
+      "capture_note": "Step 11 after the run: one bar per Y and the sustained-X headline with current and lagged terms and first/second-year readings.",
+      "data_sources": [
+        {
+          "name": "Course-generated tariff and regression teaching data, not observed policy effects",
+          "production_data": false,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
           "version": "step10-tariff-teaching-v13"
         }
       ]
     },
     {
-      "captured_on": "2026-10-18",
-      "baseline_commit": "b0b55fd9adeee3eeab5b094ad21bb597138e2b01",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
       "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree based on b0b55fd9adeee3eeab5b094ad21bb597138e2b01; novice-review fixes applied, before commit.",
-      "file": "screenshots/11-regression-result.png",
-      "width": 1280,
-      "height": 960,
-      "sha256": "11a61d8c9675c1a7a5a5997119b0225949c3131dfd549bbecd90332233744670",
-      "capture_url": "http://127.0.0.1:5173",
-      "capture_tool": "agent-browser",
-      "journey": "browser-test-classroom",
-      "account": "novice-20261018-0801",
-      "capture_note": "Step 11 result: current and lagged X terms, with first-year and second-year-onward readings.",
-      "data_sources": [
-        {
-          "name": "Independent local test classroom; OECD ICIO indicators and course-generated tariff/regression data.",
-          "production_data": false
-        }
-      ],
-      "code_sources_sha256": "2775f8c77ed6b8a3efcfbc9b1e647fa59e28da978be90b9fcf28413106ac2829"
-    },
-    {
-      "captured_on": "2026-10-18",
-      "baseline_commit": "b0b55fd9adeee3eeab5b094ad21bb597138e2b01",
-      "data_release": "4421c9966d4d45a98a7a941b63587f08",
-      "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree based on b0b55fd9adeee3eeab5b094ad21bb597138e2b01; novice-review fixes applied, before commit.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/11-regression-workbench.png",
       "width": 1280,
       "height": 960,
-      "sha256": "3faaff8267f3c6bbd61ad2152860948a776cb88f56baa442df7dc5aeba8b2dee",
-      "capture_url": "http://127.0.0.1:5173",
-      "capture_tool": "agent-browser",
-      "journey": "browser-test-classroom",
-      "account": "novice-20261018-0801",
-      "capture_note": "Optional model comparison with the current-plus-lag coefficient sum.",
+      "sha256": "787efbf3d6f86cab2df2d2fbfb922c31ec9bcaa2a686e8c4d5bef98f707a1031",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "api-seeded-then-browser",
+      "account": "manual-student-20261201",
+      "capture_note": "Step 11 改模型、对比: the 去掉汇率变动 preset beside the default model, with the 课程设定值 row.",
       "data_sources": [
         {
-          "name": "Independent local test classroom; OECD ICIO indicators and course-generated tariff/regression data.",
-          "production_data": false
+          "name": "Course-generated tariff and regression teaching data, not observed policy effects",
+          "production_data": false,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
+          "version": "step10-tariff-teaching-v13"
         }
-      ],
-      "code_sources_sha256": "2775f8c77ed6b8a3efcfbc9b1e647fa59e28da978be90b9fcf28413106ac2829"
+      ]
     },
     {
-      "captured_on": "2026-10-19",
-      "baseline_commit": "cf4f29b6fd8894ceb0d033d1165af647192f6c20",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
       "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree with intro/outro reconstruction and report-analysis wording changes, before commit.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/15-writing.png",
       "width": 1280,
       "height": 960,
-      "sha256": "b510f8629bcfb3040745220a40219c943f1ebfbcdd3681f617ad6dca6a98f3a2",
-      "capture_url": "http://127.0.0.1:5173/?step=15",
-      "capture_tool": "agent-browser",
-      "journey": "local-demo-test-account",
-      "account": "intro-review-f81761",
-      "capture_note": "Figure 17: current report-writing fields in a local demo build. Learning records were seeded through the public API; the screenshot shows a dedicated test account before generating its report.",
+      "sha256": "ae86660e428f33a9e40aa03b0c4d07426e4a1b304d72df8e1d16d3fbe8bd61ca",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "api-seeded-then-browser",
+      "account": "manual-student-20261201",
+      "capture_note": "Step 15 writing area with sentence starters.",
       "data_sources": [
         {
-          "name": "Independent local test classroom; OECD ICIO indicators and course-generated tariff/regression data.",
+          "name": "OECD ICIO 2023 observed indicators",
+          "production_data": true,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
+        },
+        {
+          "name": "Course-generated tariff and regression teaching data, not observed policy effects",
+          "production_data": false,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
+          "version": "step10-tariff-teaching-v13"
+        },
+        {
+          "name": "Isolated non-demo classroom test account, authored report text and example grading",
           "production_data": false
         }
-      ],
-      "code_sources_sha256": "96d3ef7be474a05f8b25481e60fabba168503afb41092669be3a67247bfa2d9f",
-      "capture_script_sha256": "f2bb5b37d3f448395cd96f3703e9456253e0383553d458740b945a7ce4158ead"
+      ]
     },
     {
-      "captured_on": "2026-10-18",
-      "baseline_commit": "b0b55fd9adeee3eeab5b094ad21bb597138e2b01",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
       "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Working tree based on b0b55fd9adeee3eeab5b094ad21bb597138e2b01; novice-review fixes applied, before commit.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/15-report.png",
       "width": 1280,
       "height": 960,
-      "sha256": "b978bddc62d2b0831db44a4765395dda768c35b4f0c48a6b983fff62943c96ee",
-      "capture_url": "http://127.0.0.1:5173",
-      "capture_tool": "agent-browser",
-      "journey": "browser-test-classroom",
-      "account": "novice-20261018-0801",
-      "capture_note": "Regenerated submitted report with current/lag timing and simulated-score units.",
+      "sha256": "e11f3e10e892fd216dd1e66f5636a94f9e967fa5b626792ff9e76fa88ab28634",
+      "capture_url": "http://127.0.0.1:15179",
+      "capture_tool": "agent-browser-over-cdp",
+      "journey": "api-seeded-then-browser",
+      "account": "manual-student-20261201",
+      "capture_note": "Generated report (draft).",
       "data_sources": [
         {
-          "name": "Independent local test classroom; OECD ICIO indicators and course-generated tariff/regression data.",
+          "name": "OECD ICIO 2023 observed indicators",
+          "production_data": true,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
+        },
+        {
+          "name": "Course-generated tariff and regression teaching data, not observed policy effects",
+          "production_data": false,
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
+          "version": "step10-tariff-teaching-v13"
+        },
+        {
+          "name": "Isolated non-demo classroom test account, authored report text and example grading",
           "production_data": false
         }
-      ],
-      "code_sources_sha256": "2775f8c77ed6b8a3efcfbc9b1e647fa59e28da978be90b9fcf28413106ac2829"
+      ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/15-submitted.png",
       "width": 964,
       "height": 74,
-      "sha256": "3c887a0876c3b8634d836340878c3609e1b2e2488bb3c2e18e1e277d705055ac",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "9fec3f14a8e0937f388f8a11f22903d5ff2cd675890e3687abd383fcdeb38723",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Submitted status line.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         },
         {
           "name": "Course-generated tariff and regression teaching data, not observed policy effects",
           "production_data": false,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66",
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
           "version": "step10-tariff-teaching-v13"
         },
         {
-          "name": "Isolated classroom test account, authored report text and example grading",
+          "name": "Isolated non-demo classroom test account, authored report text and example grading",
           "production_data": false
         }
       ]
     },
     {
-      "captured_on": "2026-10-17",
-      "baseline_commit": "93a29f7195ab0e0130828f54d840ad4333dd198c",
-      "data_release": "88063fb4cbf24ce2b4657d6f3c679a66",
+      "captured_on": "2026-12-01",
+      "baseline_commit": "dd4e222f9bad37244d611f70fcfb7ee9d7ebb564",
+      "data_release": "4421c9966d4d45a98a7a941b63587f08",
       "simulation_contract": "step10-tariff-teaching-v13",
-      "code_state": "Business code at 93a29f7195ab0e0130828f54d840ad4333dd198c; documentation and screenshot tooling refreshed in the working tree.",
+      "code_state": "Working tree based on dd4e222f9bad37244d611f70fcfb7ee9d7ebb564; acceptance review upgrades (unified system naming, 5-stage stepper & dynamic task card, geo schematic grid, Step 10 exposure slider & real OECD industry trends, Steps 11-14 industry trends / quick preset strip / inline delta slider, and teacher portal upgrades) applied before commit.",
       "file": "screenshots/15-graded.png",
       "width": 964,
       "height": 163,
-      "sha256": "fd4bf471ad332a94b6f596299cc0c30f521fd15c2a3d365da52c088a7d779755",
-      "capture_url": "http://127.0.0.1:5244",
+      "sha256": "cd988c4dbe35f2ac371ccb5865cb5ccfc274f2ebc98ab8fe0bf8b2ed757f3270",
+      "capture_url": "http://127.0.0.1:15179",
       "capture_tool": "agent-browser-over-cdp",
       "journey": "api-seeded-then-browser",
-      "account": "manual-student-v231",
+      "account": "manual-student-20261201",
       "capture_note": "Graded status with feedback.",
       "data_sources": [
         {
           "name": "OECD ICIO 2023 observed indicators",
           "production_data": true,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66"
+          "release_id": "4421c9966d4d45a98a7a941b63587f08"
         },
         {
           "name": "Course-generated tariff and regression teaching data, not observed policy effects",
           "production_data": false,
-          "release_id": "88063fb4cbf24ce2b4657d6f3c679a66",
+          "release_id": "4421c9966d4d45a98a7a941b63587f08",
           "version": "step10-tariff-teaching-v13"
         },
         {
-          "name": "Isolated classroom test account, authored report text and example grading",
+          "name": "Isolated non-demo classroom test account, authored report text and example grading",
           "production_data": false
         }
       ]
     }
   ],
-  "last_updated_on": "2026-10-19"
+  "last_updated_on": "2026-12-01"
 }

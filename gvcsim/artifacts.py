@@ -693,9 +693,12 @@ def validate_release_cached(processed_dir: Path | None = None) -> dict[str, Any]
 
 
 def clear_artifact_caches() -> None:
+    from gvcsim import industry_trends
+
     _dataset_metadata_cached.cache_clear()
     _validate_release_cached.cache_clear()
     _cached_csv.cache_clear()
+    industry_trends.clear_industry_trends_cache()
 
 
 def clear_release_validation_cache() -> None:

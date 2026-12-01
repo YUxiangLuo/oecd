@@ -4,6 +4,7 @@
  * components only (Vite Fast Refresh) and tests can import the logic without the page.
  */
 import { revealFocusedWhileSettling } from "../../content-scroll";
+import { REPORT_TITLE } from "../../product-copy";
 import { STEP_MATERIAL_ACTION_ID, stepTaskTitleId } from "../../step-task-card";
 import type { ClassroomReport, ReportGateItem } from "../../types";
 import type { SessionStatus } from "../../use-session";
@@ -194,10 +195,10 @@ export function summarizeReportGate(blocked: ReportGateItem[]) {
 export function reportGateVerb(report: Pick<ClassroomReport, "state"> | null | undefined): "生成" | "更新" {
   return report && report.state !== "draft" ? "更新" : "生成";
 }
-/** The window title while printing: browsers name the PDF after it (实验报告 · 学生 · 日期). */
+/** The window title while printing: browsers name the PDF after it. */
 export function reportPrintTitle(report: ClassroomReport): string {
   const student = /^学生：(.+)$/m.exec(report.markdown)?.[1]?.trim();
-  return ["实验报告", student, report.generated_at?.slice(0, 10)].filter(Boolean).join(" · ");
+  return [REPORT_TITLE, student, report.generated_at?.slice(0, 10)].filter(Boolean).join(" · ");
 }
 
 export const REPORT_GENERATE_FIRST_LABEL = "只生成草稿（不提交）";

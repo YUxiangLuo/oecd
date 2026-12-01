@@ -33,15 +33,15 @@ const body = pages.map((markdown, index) => {
     children: markdown,
   }));
   return `<section class="sheet${index === 0 ? " cover" : ""}" id="page-${index + 1}">
-    <header><span>国际供应链冲击仿真系统</span><span>学生实验手册 · 操作与记录</span></header>
+    <header><span>基于全球生产网络的国际供应链冲击虚拟仿真系统</span><span>学生实验手册</span></header>
     <article>${content}${index === 0 ? route : ""}</article>
-    <footer><span>全球生产网络与国际供应链冲击</span><span>${String(index + 1).padStart(2, "0")} / ${pages.length}</span></footer>
+    <footer><span>基于全球生产网络的国际供应链冲击虚拟仿真系统 · 学生操作版</span><span>${String(index + 1).padStart(2, "0")} / ${pages.length}</span></footer>
   </section>`;
 }).join("\n");
 
 const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>实验手册 · 全球生产网络与国际供应链冲击</title>
+<title>实验手册 · 基于全球生产网络的国际供应链冲击虚拟仿真系统</title>
 <style>
 @page { size: A4; margin: 0; }
 * { box-sizing: border-box; }
@@ -50,7 +50,7 @@ body { margin: 0; font-family: "Source Han Sans CN", "Noto Sans CJK SC", "Noto S
 .sheet { position: relative; width: 210mm; height: 297mm; margin: 7mm auto; padding: 13mm 17mm 17mm; background: white; break-after: page; page-break-after: always; box-shadow: 0 2mm 8mm #19304320; }
 .sheet:last-child { break-after: auto; page-break-after: auto; }
 header { height: 9mm; display: flex; justify-content: space-between; border-bottom: .35mm solid #29475b; color: #526777; font-size: 7.5pt; letter-spacing: .04em; }
-header span:first-child { font-weight: 700; letter-spacing: .12em; }
+header span:first-child { font-weight: 700; letter-spacing: .04em; }
 article { padding-top: 5mm; height: 251mm; }
 footer { position: absolute; bottom: 8mm; left: 17mm; right: 17mm; display: flex; justify-content: space-between; border-top: .2mm solid #dbe3e9; padding-top: 2mm; color: #6a7c89; font-size: 7.2pt; }
 h1, h2, h3 { line-height: 1.35; color: #183348; }

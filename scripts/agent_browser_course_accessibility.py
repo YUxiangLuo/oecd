@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 
+from agent_browser_course_journey import wait_indicator_step_ready
 from dogfood_sync import Browser
 
 
@@ -24,7 +25,10 @@ def main():
         for step in range(1, 16):
             browser.run("open", f"{base}/?step={step}")
             browser.run("wait", "main.content")
-            browser.run("wait", "--load", "networkidle")
+            if 2 <= step <= 5:
+                wait_indicator_step_ready(browser, step)
+            else:
+                browser.run("wait", "--load", "networkidle")
             for position in (0, 0.5, 1):
                 browser.run(
                     "eval",

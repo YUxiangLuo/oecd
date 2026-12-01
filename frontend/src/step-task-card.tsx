@@ -2,6 +2,9 @@ import type { Step } from "./types";
 
 export const STEP_PRIMARY_ACTION_ID = "step-primary-action";
 export const STEP_MATERIAL_ACTION_ID = "step-material-action";
+export const STEP_QUIZ_ACTION_ID = "step-quiz-action";
+export const REPORT_REFLECTION_ANCHOR_ID = "report-reflection-title";
+export const REPORT_SUBMIT_ANCHOR_ID = "report-submit-actions";
 
 export function stepTaskTitleId(step: number): string {
   return `step-task-title-${step}`;
@@ -69,6 +72,67 @@ export function focusStepPrimaryAction(content: HTMLElement | null, targetId = S
   return true;
 }
 
+const NATURALLY_FOCUSABLE = "button, a[href], input, select, textarea";
+
+/** Scroll the nested course pane to the first matching element and move focus to it cleanly. */
+export function focusStepSelector(content: HTMLElement | null, selectors: readonly string[]): boolean {
+  if (!content) return false;
+  let target: HTMLElement | null = null;
+  for (const selector of selectors) {
+    const candidate = content.querySelector<HTMLElement>(selector);
+    if (candidate) {
+      target = candidate;
+      break;
+    }
+  }
+  if (!target) return false;
+  let ancestor: HTMLElement | null = target;
+  while (ancestor && ancestor !== content) {
+    if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
+    ancestor = ancestor.parentElement;
+  }
+  if (!target.matches(NATURALLY_FOCUSABLE) && !target.hasAttribute("tabindex")) {
+    target.tabIndex = -1;
+  }
+  const top = content.scrollTop + target.getBoundingClientRect().top - content.getBoundingClientRect().top - 12;
+  target.focus({ preventScroll: true });
+  content.scrollTo({
+    top: Math.max(0, top),
+    left: 0,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+  return true;
+}
+
+/** Jump from QuizPanel or StepTaskCard directly to where the current step records its report material. */
+export function focusStepMaterial(content: HTMLElement | null, step: Pick<Step, "n" | "lab">): boolean {
+  if (step.lab === "rep") {
+    return focusStepSelector(content, [".report-roadmap", `#${STEP_PRIMARY_ACTION_ID}`]);
+  }
+  if (step.lab === "reg") {
+    return focusStepSelector(content, [
+      ".reg-run-card .run-btn:not([disabled])",
+      `#${STEP_MATERIAL_ACTION_ID}`,
+      ".material-card",
+      `#${STEP_PRIMARY_ACTION_ID}`,
+    ]);
+  }
+  if (step.lab === "viz") {
+    return focusStepSelector(content, [
+      `#${STEP_MATERIAL_ACTION_ID} button.material-card-action:not([disabled])`,
+      `#${STEP_MATERIAL_ACTION_ID}`,
+      ".material-card",
+      `#${STEP_PRIMARY_ACTION_ID}`,
+    ]);
+  }
+  return focusStepSelector(content, [`#${STEP_MATERIAL_ACTION_ID}`, ".material-card", `#${STEP_PRIMARY_ACTION_ID}`]);
+}
+
+/** Jump smoothly to the current step's QuizPanel anchor. */
+export function focusStepQuiz(content: HTMLElement | null): boolean {
+  return focusStepSelector(content, [`#${STEP_QUIZ_ACTION_ID} h3`, `#${STEP_QUIZ_ACTION_ID}`, ".quiz-box"]);
+}
+
 /** Shown on material cards once the report is submitted (steps that record automatically). The task card itself
  * says nothing about it: the material card of each step is the one place that does. */
 export const MATERIAL_LOCKED_NOTE = "报告已提交：浏览不再自动改动报告材料。";
@@ -97,6 +161,72 @@ export function reportStatusLabel(current: boolean | null | undefined, reportExi
   return reportState === "graded" ? "已评阅" : reportState === "pending" ? "待评阅" : reportState === "draft" ? "草稿（未提交）" : "已生成";
 }
 
+export type StepFlowPhaseState = "done" | "active" | "pending";
+export type StepFlowActionKind = "material" | "quiz" | "next" | "report-analysis" | "report-draft" | "report-submit";
+
+export interface StepFlowGuide {
+  phases: Array<{ key: string; num: string; label: string; state: StepFlowPhaseState }>;
+  action: { kind: StepFlowActionKind; label: string } | null;
+}
+
+/** Compute the live 3-phase flow state and next concrete action for the current step. */
+export function stepFlowGuide({
+  step,
+  complete,
+  materialStatus,
+  reportExists = false,
+  reportCurrent,
+  earlierMissingCount = 0,
+  nextStep,
+}: {
+  step: Pick<Step, "n" | "lab">;
+  complete: boolean;
+  materialStatus: StepMaterialStatus;
+  reportExists?: boolean;
+  reportCurrent?: boolean | null;
+  earlierMissingCount?: number;
+  nextStep?: Pick<Step, "n" | "title">;
+}): StepFlowGuide {
+  const busy = materialStatus === "checking" || materialStatus === "saving";
+  if (step.lab === "rep") {
+    const prepReady = materialStatus === "ready" && earlierMissingCount === 0;
+    const hasCurrentReport = reportExists && reportCurrent !== false;
+    const submitted = complete && reportCurrent !== false;
+    const phases: StepFlowGuide["phases"] = [
+      { key: "prep", num: "①", label: "补齐材料与分析", state: prepReady ? "done" : "active" },
+      { key: "draft", num: "②", label: "生成草稿", state: submitted || hasCurrentReport ? "done" : prepReady ? "active" : "pending" },
+      { key: "submit", num: "③", label: "提交报告", state: submitted ? "done" : prepReady && hasCurrentReport ? "active" : "pending" },
+    ];
+    let action: StepFlowGuide["action"] = null;
+    if (!busy) {
+      if (earlierMissingCount > 0) action = { kind: "material", label: "查看缺项清单" };
+      else if (materialStatus === "missing" || materialStatus === "unsynced") action = { kind: "report-analysis", label: "去填写分析" };
+      else if (!hasCurrentReport) action = { kind: "report-draft", label: reportExists && reportCurrent === false ? "去更新报告" : "去生成草稿" };
+      else if (!submitted) action = { kind: "report-submit", label: "去提交报告" };
+    }
+    return { phases, action };
+  }
+
+  const materialReady = materialStatus === "ready";
+  const phases: StepFlowGuide["phases"] = [
+    { key: "material", num: "①", label: "准备材料", state: materialReady ? "done" : "active" },
+    { key: "quiz", num: "②", label: "理解题", state: complete ? "done" : materialReady ? "active" : "pending" },
+    { key: "next", num: "③", label: "下一步", state: materialReady && complete ? "active" : "pending" },
+  ];
+  let action: StepFlowGuide["action"] = null;
+  if (!busy) {
+    if (!materialReady) {
+      const label = step.lab === "viz" ? "去记录图表材料" : step.lab === "reg" ? "去运行默认回归" : "去补齐材料";
+      action = { kind: "material", label };
+    } else if (!complete) {
+      action = { kind: "quiz", label: "去答理解题" };
+    } else if (nextStep) {
+      action = { kind: "next", label: `前往步骤 ${nextStep.n} →` };
+    }
+  }
+  return { phases, action };
+}
+
 export function StepTaskCard({
   step,
   complete,
@@ -104,6 +234,12 @@ export function StepTaskCard({
   reportExists = false,
   reportState,
   reportCurrent,
+  earlierMissingCount = 0,
+  nextStep,
+  onFocusMaterial,
+  onFocusQuiz,
+  onNavigateNext,
+  onFocusReportSection,
 }: {
   step: Step;
   complete: boolean;
@@ -112,12 +248,28 @@ export function StepTaskCard({
   reportState?: ReportState | null;
   /** Whether the latest report matches the saved record (server report_current). */
   reportCurrent?: boolean | null;
+  /** Number of steps 1–14 / global items still missing in step 15's gate. */
+  earlierMissingCount?: number;
+  nextStep?: Pick<Step, "n" | "title">;
+  onFocusMaterial?: () => void;
+  onFocusQuiz?: () => void;
+  onNavigateNext?: (step: number) => void;
+  onFocusReportSection?: (target: "analysis" | "submit") => void;
 }) {
   // The server counts step 15 complete only once the report is handed in, so a draft is still to do.
   const done = complete;
   const material = stepMaterialStatusText(step, materialStatus);
   const completionLabel = step.lab === "rep" ? "报告" : "理解题";
   const compact = step.n >= 11 && step.n <= 14 && Boolean(step.regression_outcome);
+  const flow = stepFlowGuide({ step, complete, materialStatus, reportExists, reportCurrent, earlierMissingCount, nextStep });
+  const actionHandler = !flow.action ? null
+    : flow.action.kind === "material" ? (onFocusMaterial ?? null)
+    : flow.action.kind === "quiz" ? (onFocusQuiz ?? null)
+    : flow.action.kind === "next" && nextStep && onNavigateNext ? (() => onNavigateNext(nextStep.n))
+    : flow.action.kind === "report-analysis" && onFocusReportSection ? (() => onFocusReportSection("analysis"))
+    : (flow.action.kind === "report-draft" || flow.action.kind === "report-submit") && onFocusReportSection
+      ? (() => onFocusReportSection("submit"))
+    : null;
   return (
     <section className={`step-task-card${compact ? " compact" : ""}`} aria-labelledby={stepTaskTitleId(step.n)}>
       <div className="step-task-main">
@@ -137,6 +289,33 @@ export function StepTaskCard({
       <ol className="step-task-list">
         {step.tasks.map((task) => <li key={task}>{task}</li>)}
       </ol>
+      <div className="step-flow-bar">
+        <div className="step-flow-phases" role="list" aria-label="本步流程">
+          {flow.phases.map((phase, index) => (
+            <span
+              key={phase.key}
+              role="listitem"
+              className={`step-flow-phase step-flow-phase--${phase.state}`}
+              aria-current={phase.state === "active" ? "step" : undefined}
+            >
+              {index > 0 && <span className="step-flow-arrow" aria-hidden="true">→</span>}
+              <span className="step-flow-pill">
+                <span aria-hidden="true">{phase.state === "done" ? "✓" : phase.num}</span>
+                <span>{phase.label}</span>
+              </span>
+            </span>
+          ))}
+        </div>
+        {flow.action && actionHandler && (
+          <button
+            type="button"
+            className={`step-flow-action${flow.action.kind === "next" ? " step-flow-action--primary" : ""}`}
+            onClick={actionHandler}
+          >
+            {flow.action.label}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

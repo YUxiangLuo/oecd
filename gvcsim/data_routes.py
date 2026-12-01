@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from gvcsim import concurrency, quizzes, shock_catalog, shocks
+from gvcsim import concurrency, industry_trends, quizzes, shock_catalog, shocks
 from gvcsim.classroom import quiz_config
 from gvcsim.artifacts import (
     ArtifactContractError,
@@ -314,6 +314,46 @@ def indicators_industry_distribution(
     if not rows:
         raise HTTPException(status_code=422, detail="当前数据没有该指标的行业分布")
     return {"metric": metric, "rows": rows}
+
+
+@router.get("/api/indicators/industry-trends")
+async def indicators_industry_trends(
+    country: Annotated[str, Query(max_length=20)] = industry_trends.GLOBAL_SCOPE_KEY,
+    metric: industry_trends.ObservedMetric = "export_exposure_usa",
+    post_window: industry_trends.PostWindow = "pre_covid",
+):
+    """Observed OECD ICIO industry pre/post change trends (2016–2020, read-only)."""
+
+    def read() -> dict:
+        panel_path = PROCESSED_DIR / "panel_industry.csv"
+        if not panel_path.exists():
+            raise HTTPException(
+                status_code=404,
+                detail="缺少预计算产物 panel_industry.csv,请先运行 `uv run gvcsim compute`",
+            )
+        country_norm = country.strip().upper() if country else industry_trends.GLOBAL_SCOPE_KEY
+        if (
+            metric == "export_exposure_usa"
+            and country_norm != industry_trends.EXPOSURE_TARGET_MARKET
+            and not (PROCESSED_DIR / shocks.EXPOSURE_LOOKUP_FILE).exists()
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail=f"缺少预计算产物 {shocks.EXPOSURE_LOOKUP_FILE},请先运行 `uv run gvcsim compute`",
+            )
+        try:
+            return industry_trends.get_observed_industry_trends(
+                country=country,
+                metric=metric,
+                post_window=post_window,
+                processed_dir=PROCESSED_DIR,
+            )
+        except industry_trends.InvalidTrendParameterError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from None
+
+    return await concurrency.run_sync(read)
 
 
 @router.get("/api/viz/network/{year}")

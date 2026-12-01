@@ -55,6 +55,42 @@ export const GRADE_RUBRIC = [
   ["表达与可复核性 · 25", "研究问题明确，结论、证据与局限一一对应，老师能沿报告记录核对。"],
 ] as const;
 
+export const RUBRIC_TIERS = [
+  { label: "优 24", value: 24 },
+  { label: "良 20", value: 20 },
+  { label: "中 16", value: 16 },
+] as const;
+
+export const QUICK_FEEDBACK_CHIPS = [
+  { label: "逻辑与数字一致", text: "分析逻辑清晰，引用的指标与回归数字与报告记录一致。" },
+  { label: "区分描述与因果", text: "请进一步区分描述性比较与因果推断，避免将相关性表述为现实政策因果效应。" },
+  { label: "补充数据边界", text: "建议补充说明课程生成数据的边界、对照组可比性及汇率变动等同期混杂因素。" },
+  { label: "补充模型对比", text: "建议在步骤 11–14 补充选做模型对比（如去掉汇率变动或年份固定效应）检验稳健性。" },
+  { label: "结论局限呼应", text: "建议让研究问题、核心证据与局限部分逐一对应，便于复核。" },
+] as const;
+
+export type RubricSubscores = [number | null, number | null, number | null, number | null];
+const EMPTY_SUBSCORES: RubricSubscores = [null, null, null, null];
+
+export function formatRubricBreakdown(subscores: readonly (number | null)[]): string {
+  const parts = GRADE_RUBRIC.map(([title], index) => {
+    const shortName = title.split(" · ")[0];
+    const value = subscores[index];
+    return `${shortName} ${value ?? 0}/25`;
+  });
+  return `【分项评分】${parts.join(" · ")}`;
+}
+
+export function appendFeedbackText(current: string, addition: string, maxCodePoints = 4000): { next: string; cut: boolean; added: boolean } {
+  const snippet = addition.trim();
+  if (!snippet) return { next: current, cut: false, added: false };
+  if (current.includes(snippet)) return { next: current, cut: false, added: false };
+  const combined = current.trim() ? `${current.replace(/\s+$/, "")}\n${snippet}` : snippet;
+  const chars = [...combined];
+  const cut = chars.length > maxCodePoints;
+  return { next: cut ? chars.slice(0, maxCodePoints).join("") : combined, cut, added: true };
+}
+
 /** Said after the cause of a refused save (another grade, a resubmission); the reload button points here. */
 export const STALE_REVIEW_HINT = "点“载入最新报告”查看，已填的分数和评语会保留。";
 export const RELOADED_REVIEW_NOTE = "已载入最新报告，并保留了你输入的分数和评语；请核对报告内容后再保存。";
@@ -366,7 +402,42 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   const [stale, setStale] = useState(false);
   const [adoptedReview, setAdoptedReview] = useState(false);
   const [rubricOpen] = useState(rubricStartsOpen);
+  const [subscores, setSubscores] = useState<RubricSubscores>(EMPTY_SUBSCORES);
   const reviewGuard = useTeacherReviewGuard();
+  // Always clear rubric sub-scores when switching reports or reloading a newer revision.
+  useEffect(() => {
+    setSubscores(EMPTY_SUBSCORES);
+  }, [data.account_id, data.updated_at]);
+  const ratedRubricCount = subscores.filter((value) => value != null).length;
+  const rubricSum = subscores.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const applyFeedback = (rawNext: string) => {
+    const characters = [...rawNext];
+    const cut = characters.length > 4000;
+    const next = cut ? characters.slice(0, 4000).join("") : rawNext;
+    setFeedbackCut(cut);
+    setFeedback(next);
+    reviewGuard.publish({ dirty: score !== initialScore || next !== data.feedback, saving: false });
+    setSaveError(null);
+  };
+  const updateSubscore = (index: number, raw: number) => {
+    const clamped = Math.max(0, Math.min(25, Math.round(raw)));
+    const next: RubricSubscores = [...subscores] as RubricSubscores;
+    next[index] = clamped;
+    const nextTotal = String(next.reduce<number>((sum, value) => sum + (value ?? 0), 0));
+    setSubscores(next);
+    setScore(nextTotal);
+    setScoreError(null);
+    setSaveError(null);
+    reviewGuard.publish({ dirty: nextTotal !== initialScore || feedback !== data.feedback, saving: false });
+  };
+  const appendFeedbackChip = (text: string) => {
+    const { next, cut, added } = appendFeedbackText(feedback, text);
+    if (!added) return;
+    setFeedbackCut(cut);
+    setFeedback(next);
+    reviewGuard.publish({ dirty: score !== initialScore || next !== data.feedback, saving: false });
+    setSaveError(null);
+  };
   const dirty = score !== initialScore || feedback !== data.feedback;
   // Re-saving an unchanged grade only moved its timestamp.
   const unchanged = data.state === "graded" && !dirty;
@@ -465,6 +536,14 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
     formHeadingRef.current?.scrollIntoView({ block: "nearest" });
   };
   const saveLabel = saving ? "保存中…" : data.state === "graded" ? "更新评阅" : "提交评阅";
+  const handlePanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Guard against Chinese IME composition Enter so half-typed feedback never submits.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key !== "Enter") return;
+    if (saving || stale || unchanged) return;
+    event.preventDefault();
+    submit(Boolean(onNext) && !event.shiftKey);
+  };
   return (
     <div>
       <div className="review-topbar">
@@ -479,7 +558,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
       <GradePrintSummary data={data} score={score} feedback={feedback} dirty={dirty} grader={grader} />
       <div ref={splitRef} className="grade-split">
         <div className="grade-doc"><ReportMarkdown markdown={data.markdown} /></div>
-        <aside className="grade-side"><div className="panel grade-panel">
+        <aside className="grade-side"><div className="panel grade-panel" onKeyDown={handlePanelKeyDown}>
           <div className="grade-panel-head">
             <h3 ref={formHeadingRef} id={formHeadingId} tabIndex={-1} className="panel-head"><span className="panel-ic" aria-hidden="true">🖊️</span>评阅</h3>
             {/* The report is long: the student stays named here while the top bar scrolls away. */}
@@ -501,6 +580,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
                 <button type="button" className="secondary sm" disabled={saving} onClick={() => {
                   setScore(initialScore);
                   setFeedback(data.feedback);
+                  setSubscores(EMPTY_SUBSCORES);
                   setAdoptedReview(true);
                   setFeedbackCut(false);
                   setScoreError(null);
@@ -511,41 +591,123 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
             )}
             <label className="grade-field">评语（选填）<textarea disabled={saving} value={feedback} onChange={(event) => {
               // 4000 characters as the server counts them (an emoji is one); only text beyond that is cut, and said so.
-              const characters = [...event.target.value];
-              const cut = characters.length > 4000;
-              const next = cut ? characters.slice(0, 4000).join("") : event.target.value;
-              setFeedbackCut(cut);
-              setFeedback(next);
-              reviewGuard.publish({ dirty: score !== initialScore || next !== data.feedback, saving: false });
-              setSaveError(null);
+              applyFeedback(event.target.value);
             }} rows={6} /></label>
             {/* Not a live region: announcing the count on every keystroke drowned out typing; only the limit is announced. */}
             <span className="muted grade-count">评语 {[...feedback.trim()].length} / 4000 字</span>
             {feedbackCut && <span className="muted grade-cut" role="status">超过 4000 字上限，多出的内容没有保留。</span>}
+            <details className="grade-chips">
+              <summary>快捷评语（点击追加）</summary>
+              <div className="grade-chips-list" role="group" aria-label="快捷评语">
+                {QUICK_FEEDBACK_CHIPS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    className="grade-chip-btn"
+                    disabled={saving}
+                    title={chip.text}
+                    onClick={() => appendFeedbackChip(chip.text)}
+                  >
+                    + {chip.label}
+                  </button>
+                ))}
+              </div>
+            </details>
             {/* After the 评语 box, so an open rubric never pushes the box out of the panel (1024×768 included). */}
             <details ref={rubricRef} className="grade-rubric" open={rubricOpen}>
               {/* Only the teacher's own clicks are remembered (a toggle event also fires when the page sets `open`). */}
               <summary onClick={() => rememberRubric(!rubricRef.current?.open)}>评分参考（四项各 25 分）</summary>
               <ol>
-                {GRADE_RUBRIC.map(([title, detail]) => <li key={title}><b>{title}</b><span>{detail}</span></li>)}
+                {GRADE_RUBRIC.map(([title, detail], index) => {
+                  const shortTitle = title.split(" · ")[0];
+                  const val = subscores[index];
+                  return (
+                    <li key={title}>
+                      <div className="rubric-item-head">
+                        <b>{title}</b>
+                        <span className="rubric-val">{val == null ? "—" : `${val}/25`}</span>
+                      </div>
+                      <span>{detail}</span>
+                      <div className="rubric-control">
+                        <input
+                          type="range"
+                          min={0}
+                          max={25}
+                          step={1}
+                          disabled={saving}
+                          value={val ?? 0}
+                          aria-label={`${shortTitle}分项分（0–25）`}
+                          onChange={(event) => updateSubscore(index, Number(event.target.value))}
+                        />
+                        <div className="rubric-tiers">
+                          {RUBRIC_TIERS.map((tier) => (
+                            <button
+                              key={tier.label}
+                              type="button"
+                              className={`rubric-tier-btn${val === tier.value ? " active" : ""}`}
+                              disabled={saving}
+                              aria-label={`${shortTitle}设为 ${tier.value} 分`}
+                              onClick={() => updateSubscore(index, tier.value)}
+                            >
+                              {tier.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
+              {ratedRubricCount > 0 && (
+                <div className="rubric-foot">
+                  <span>分项合计：<b>{rubricSum}</b> / 100（已评 {ratedRubricCount}/4 项）</span>
+                  <div className="rubric-foot-actions">
+                    <button
+                      type="button"
+                      className="sm"
+                      disabled={saving}
+                      onClick={() => appendFeedbackChip(formatRubricBreakdown(subscores))}
+                    >
+                      写入评语
+                    </button>
+                    <button
+                      type="button"
+                      className="sm"
+                      disabled={saving}
+                      onClick={() => setSubscores(EMPTY_SUBSCORES)}
+                    >
+                      清空分项
+                    </button>
+                  </div>
+                </div>
+              )}
             </details>
           </div>
           {/* Always in view at the bottom of the panel: the score and the save buttons. */}
           <div className="grade-panel-foot">
             <label className="grade-field grade-score">分数（0–100）<input ref={scoreRef} type="number" min={0} max={100} disabled={saving} value={score}
               aria-invalid={scoreError ? true : undefined} aria-describedby={scoreError ? scoreErrorId : undefined}
-              onChange={(event) => { const next = event.target.value; setScore(next); reviewGuard.publish({ dirty: next !== initialScore || feedback !== data.feedback, saving: false }); setSaveError(null); setScoreError(null); }} /></label>
+              onChange={(event) => {
+                const next = event.target.value;
+                setScore(next);
+                setSubscores(EMPTY_SUBSCORES);
+                reviewGuard.publish({ dirty: next !== initialScore || feedback !== data.feedback, saving: false });
+                setSaveError(null);
+                setScoreError(null);
+              }} /></label>
             {scoreError && <div id={scoreErrorId} className="error-box grade-score-error" role="alert">{scoreError}</div>}
             {saveError && <div ref={saveErrorRef} id={saveErrorId} className="error-box grade-save-error" role="alert" tabIndex={-1}>{saveError}</div>}
             {/* Nothing typed is lost on reload, so no leave confirmation here. */}
             {stale && <button className="secondary block" disabled={saving} aria-describedby={saveErrorId}
-              onClick={() => onReload({ score, feedback })}>载入最新报告</button>}
+              onClick={() => { setSubscores(EMPTY_SUBSCORES); onReload({ score, feedback }); }}>载入最新报告</button>}
             {onNext && <button className="primary block" disabled={saving || stale || unchanged}
               aria-describedby={unchanged ? unchangedId : undefined} onClick={() => submit(true)}>{saving ? "保存中…" : "保存并评阅下一份"}</button>}
             <button className={`${onNext ? "secondary" : "primary"} block`} disabled={saving || stale || unchanged}
               aria-describedby={unchanged ? unchangedId : undefined} onClick={() => submit(false)}>{saveLabel}</button>
             {unchanged && <p id={unchangedId} className="muted grade-unchanged">{UNCHANGED_REVIEW_HINT}</p>}
+            {!unchanged && !stale && (
+              <p className="muted grade-shortcut-hint">快捷键：Ctrl/⌘ + Enter {onNext ? "保存并评阅下一份" : saveLabel}</p>
+            )}
             <p className="muted grade-grader">评阅人：{grader}。学生重新生成报告后，本次评分会被清除。</p>
           </div>
         </div></aside>

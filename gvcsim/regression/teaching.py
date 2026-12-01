@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from numbers import Real
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -1010,4 +1012,268 @@ def group_trends(panel: pd.DataFrame) -> dict:
         "outcomes": outcomes,
         "baselines": {outcome: baseline_options(outcome, panel.columns) for outcome in OUTCOMES},
         "series": series,
+    }
+
+
+class InvalidTeachingCountryError(ValueError):
+    """Requested country is outside the teaching regression sample (e.g. USA, ROW, or unknown)."""
+
+
+def _clean_finite(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, Real):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def industry_trends(panel: pd.DataFrame, *, country: str | None = None) -> dict[str, Any]:
+    """Industry-level pre/post trends on the simulated teaching tariff panel (v13).
+
+    When ``country`` is omitted, returns:
+      - ``sector_group_trends``: 6 wave × sector-type curves (goods A–C vs exempt services D–S)
+        across the full teaching sample, relative to each group's pre-tariff mean.
+      - ``industries``: all sample industries aggregated across taxed countries (waves 1–2),
+        ordered by last-year tariff exposure X descending, with pre/post changes for each default Y.
+
+    When ``country`` is given (must be in the sample; USA/ROW/unknown rejected), scopes both
+    ``sector_group_trends`` (goods vs services in that country) and ``industries`` to that economy.
+    """
+    years = sorted(int(year) for year in panel["year"].unique())
+    waves, starts, present = _wave_starts_present(panel, years)
+    if not present:
+        raise ValueError("关税面板没有加税年份")
+    policy_year = present[0]
+    pre_years = [year for year in years if year < policy_year]
+    post_years = [year for year in years if year >= policy_year]
+    if not pre_years or not post_years:
+        raise ValueError("关税面板缺少加税前或加税后年份")
+    last_year = years[-1]
+
+    sample_countries = {str(code) for code in panel["country"].unique()}
+    country_norm = country.strip().upper() if country else None
+    if country_norm == "":
+        country_norm = None
+    if country_norm is not None:
+        if country_norm == MARKET:
+            raise InvalidTeachingCountryError(f"{MARKET} 是加征关税的一方，不在教学回归样本中")
+        if country_norm == "ROW":
+            raise InvalidTeachingCountryError("ROW 为其余经济体汇总账户，不在教学回归样本中")
+        if country_norm not in sample_countries:
+            raise InvalidTeachingCountryError("国家不在当前教学样本中")
+
+    is_goods = _is_goods_sector(panel["industry"])
+    taxed_country = _taxed_countries(panel)
+
+    def _relative_series(frame: pd.DataFrame, column: str) -> list[dict[str, Any]]:
+        if frame.empty or column not in frame.columns:
+            return []
+        by_year = frame.groupby("year")[column].mean()
+        pre_vals = [
+            val for year in pre_years if year in by_year.index and (val := _clean_finite(by_year.loc[year])) is not None
+        ]
+        if len(pre_vals) != len(pre_years):
+            return []
+        base = float(np.mean(pre_vals))
+        points: list[dict[str, Any]] = []
+        for year in years:
+            val = _clean_finite(by_year.loc[year]) if year in by_year.index else None
+            points.append({"year": year, "change": _clean_finite(val - base) if val is not None else None})
+        return points
+
+    sector_group_trends: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    country_wave: int | None = None
+    country_taxed: bool | None = None
+    country_start_year: int | None = None
+
+    if country_norm is None:
+        group_masks: list[tuple[str, pd.Series]] = [
+            ("wave1_goods", waves.eq(1) & is_goods),
+            ("wave1_services", waves.eq(1) & ~is_goods),
+            ("wave2_goods", waves.eq(2) & is_goods),
+            ("wave2_services", waves.eq(2) & ~is_goods),
+            ("untaxed_goods", waves.eq(0) & is_goods),
+            ("untaxed_services", waves.eq(0) & ~is_goods),
+        ]
+        for outcome in OUTCOMES:
+            col = Y_COLUMNS[outcome]
+            sector_group_trends[outcome] = {name: _relative_series(panel.loc[mask], col) for name, mask in group_masks}
+        taxed_mask = waves.gt(0)
+        if taxed_mask.any():
+            ind_slice = panel.loc[taxed_mask]
+            industry_scope = "taxed_countries"
+        else:
+            ind_slice = panel
+            industry_scope = "all_sample"
+    else:
+        country_mask = panel["country"].astype(str).eq(country_norm)
+        ind_slice = panel.loc[country_mask]
+        country_wave = int(waves.loc[country_mask].max())
+        country_taxed = bool(taxed_country.loc[country_mask].max())
+        country_start_year = starts.get(country_wave)
+        industry_scope = "country"
+        for outcome in OUTCOMES:
+            col = Y_COLUMNS[outcome]
+            sector_group_trends[outcome] = {
+                "country_goods": _relative_series(ind_slice.loc[_is_goods_sector(ind_slice["industry"])], col),
+                "country_services": _relative_series(ind_slice.loc[~_is_goods_sector(ind_slice["industry"])], col),
+            }
+
+    industries: list[dict[str, Any]] = []
+    for code, group_df in ind_slice.groupby(ind_slice["industry"].astype(str), sort=True):
+        code_str = str(code)
+        pre_df = group_df.loc[group_df["year"].isin(pre_years)]
+        last_df = group_df.loc[group_df["year"].eq(last_year)]
+        mean_w = _clean_finite(pre_df["teaching_export_share_w"].mean()) if not pre_df.empty else None
+        mean_x_last = _clean_finite(last_df[X_COLUMN].mean()) if not last_df.empty else None
+
+        outcome_stats: dict[str, dict[str, Any]] = {}
+        for outcome in OUTCOMES:
+            col = Y_COLUMNS[outcome]
+            by_year = group_df.groupby("year")[col].mean() if col in group_df.columns else pd.Series(dtype=float)
+            pre_vals = [
+                val
+                for year in pre_years
+                if year in by_year.index and (val := _clean_finite(by_year.loc[year])) is not None
+            ]
+            post_vals = [
+                val
+                for year in post_years
+                if year in by_year.index and (val := _clean_finite(by_year.loc[year])) is not None
+            ]
+            pre_mean = _clean_finite(float(np.mean(pre_vals))) if len(pre_vals) == len(pre_years) else None
+            post_mean = _clean_finite(float(np.mean(post_vals))) if len(post_vals) == len(post_years) else None
+            last_value = _clean_finite(by_year.loc[last_year]) if last_year in by_year.index else None
+            delta_post = (
+                _clean_finite(post_mean - pre_mean) if (pre_mean is not None and post_mean is not None) else None
+            )
+            delta_last = (
+                _clean_finite(last_value - pre_mean) if (pre_mean is not None and last_value is not None) else None
+            )
+            series = [
+                {
+                    "year": year,
+                    "change": (
+                        _clean_finite(val - pre_mean)
+                        if (
+                            pre_mean is not None
+                            and year in by_year.index
+                            and (val := _clean_finite(by_year.loc[year])) is not None
+                        )
+                        else None
+                    ),
+                }
+                for year in years
+            ]
+            outcome_stats[outcome] = {
+                "pre_mean": pre_mean,
+                "post_mean": post_mean,
+                "last_value": last_value,
+                "delta_post": delta_post,
+                "delta_last": delta_last,
+                "series": series,
+            }
+
+        industries.append(
+            {
+                "industry": code_str,
+                "group": "goods" if code_str and code_str[0] in {"A", "B", "C"} else "services",
+                "n_countries": int(group_df["country"].nunique()),
+                "mean_w": mean_w,
+                "mean_x_last": mean_x_last,
+                "outcomes": outcome_stats,
+            }
+        )
+
+    industries.sort(
+        key=lambda item: (
+            -(float(item["mean_x_last"]) if item["mean_x_last"] is not None else -1.0),
+            str(item["industry"]),
+        )
+    )
+
+    slice_goods = ind_slice.loc[_is_goods_sector(ind_slice["industry"])]
+    slice_services = ind_slice.loc[~_is_goods_sector(ind_slice["industry"])]
+    summary: dict[str, dict[str, float | None]] = {}
+    for outcome in OUTCOMES:
+        col = Y_COLUMNS[outcome]
+
+        def _delta_pair(frame: pd.DataFrame) -> tuple[float | None, float | None]:
+            if frame.empty or col not in frame.columns:
+                return None, None
+            by_year = frame.groupby("year")[col].mean()
+            pre_v = [
+                val for y in pre_years if y in by_year.index and (val := _clean_finite(by_year.loc[y])) is not None
+            ]
+            post_v = [
+                val for y in post_years if y in by_year.index and (val := _clean_finite(by_year.loc[y])) is not None
+            ]
+            last_v = _clean_finite(by_year.loc[last_year]) if last_year in by_year.index else None
+            if len(pre_v) != len(pre_years):
+                return None, None
+            base = float(np.mean(pre_v))
+            d_post = _clean_finite(float(np.mean(post_v)) - base) if len(post_v) == len(post_years) else None
+            d_last = _clean_finite(last_v - base) if last_v is not None else None
+            return d_post, d_last
+
+        g_post, g_last = _delta_pair(slice_goods)
+        s_post, s_last = _delta_pair(slice_services)
+        summary[outcome] = {
+            "goods_delta_post": g_post,
+            "services_delta_post": s_post,
+            "goods_minus_services_post": _clean_finite(g_post - s_post)
+            if (g_post is not None and s_post is not None)
+            else None,
+            "goods_delta_last": g_last,
+            "services_delta_last": s_last,
+            "goods_minus_services_last": _clean_finite(g_last - s_last)
+            if (g_last is not None and s_last is not None)
+            else None,
+        }
+
+    taxed_count = int(panel.loc[taxed_country, "country"].nunique())
+    untaxed_count = int(panel.loc[~taxed_country, "country"].nunique())
+    return {
+        "version": VERSION,
+        "data_kind": "simulated_teaching_v13",
+        "disclaimer": DISCLAIMER,
+        "generated_data_note": GENERATED_DATA_NOTE,
+        "country": country_norm,
+        "country_wave": country_wave,
+        "country_taxed": country_taxed,
+        "country_start_year": country_start_year,
+        "industry_scope": industry_scope,
+        "years": years,
+        "pre_years": pre_years,
+        "post_years": post_years,
+        "policy_year": policy_year,
+        "policy_years": present,
+        "excluded_note": "首年无出口或指标无法计算的行业（如 T 雇主家庭活动）不进入教学回归样本。",
+        "sample": {
+            "countries": int(panel["country"].nunique()),
+            "taxed_countries": taxed_count,
+            "untaxed_countries": untaxed_count,
+            "first_wave_countries": int(panel.loc[waves.eq(1), "country"].nunique()),
+            "second_wave_countries": int(panel.loc[waves.eq(2), "country"].nunique()),
+            "industries": len(industries),
+            "goods_industries": sum(1 for item in industries if item["group"] == "goods"),
+            "services_industries": sum(1 for item in industries if item["group"] == "services"),
+        },
+        "outcome_meta": {
+            outcome: {
+                "key": default_baseline(outcome).key,
+                "label": default_baseline(outcome).label,
+                "kind": default_baseline(outcome).kind,
+                "unit": default_baseline(outcome).unit,
+            }
+            for outcome in OUTCOMES
+        },
+        "summary": summary,
+        "sector_group_trends": sector_group_trends,
+        "industries": industries,
     }

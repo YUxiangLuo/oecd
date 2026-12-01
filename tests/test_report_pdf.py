@@ -16,9 +16,17 @@ def test_missing_interval_header_cannot_borrow_from_details():
         validate_report_text(text)
 
 
-@pytest.mark.parametrize("kicker", ["G V C S I M U L A T I O N L A B · 实验回", "GVC SIMULATION LAB · 实验回顾"])
-def test_overlay_is_rejected_even_when_underlying_summary_is_complete(kicker):
-    text = SUMMARY_TITLE + "\n" + " ".join(SUMMARY_COLUMNS) + "\n步骤 11 · 贸易流详情\n" + kicker
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "报 告 提 交 与 评 阅",
+        "报告提交与评阅",
+        "摘要与报告正文使用同一版本",
+        "摘 要 与 报 告 正 文 使 用 同 一 版 本",
+    ],
+)
+def test_overlay_is_rejected_even_when_underlying_summary_is_complete(marker):
+    text = SUMMARY_TITLE + "\n" + " ".join(SUMMARY_COLUMNS) + "\n步骤 11 · 贸易流详情\n" + marker
     with pytest.raises(ValueError, match="提交回执遮罩"):
         validate_report_text(text)
 

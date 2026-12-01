@@ -684,6 +684,30 @@ export function DecompositionRequestMessage({
   return null;
 }
 
+/** Step 2–4 compact non-blocking exploration chips (`试试看`) driving existing country/level/sector controls. */
+interface DecompTryChip {
+  id: string;
+  label: string;
+  country: string;
+  level: "country" | "sector";
+  industry?: string;
+}
+
+const DECOMP_TRY_CHIPS: Record<number, readonly DecompTryChip[]> = {
+  4: [
+    { id: "chn-c26", label: "电子制造 CHN · C26（看高 FVA）", country: "CHN", level: "sector", industry: "C26" },
+    { id: "chn-a01", label: "农林牧业 CHN · A01_02（看高 DVAex）", country: "CHN", level: "sector", industry: "A01_02" },
+  ],
+  5: [
+    { id: "sgp-all", label: "开放小经济体 SGP（看高 GVC 占比）", country: "SGP", level: "country" },
+    { id: "usa-all", label: "内需大国 USA（看纯国内占比）", country: "USA", level: "country" },
+  ],
+  6: [
+    { id: "aus-all", label: "资源上游型 AUS（看 GVCPs > 1）", country: "AUS", level: "country" },
+    { id: "vnm-all", label: "下游加工型 VNM（看 GVCPs < 1）", country: "VNM", level: "country" },
+  ],
+};
+
 export function DecompositionDemo({
   step,
   meta,
@@ -731,6 +755,24 @@ export function DecompositionDemo({
     onViewChange?.({ level: gran, industry });
   };
   const [hover, setHover] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  useEffect(() => { setPinned(null); }, [step]);
+  const activePart = hover ?? pinned;
+  const togglePin = (key: string) => setPinned((current) => (current === key ? null : key));
+
+  const tryChips = (DECOMP_TRY_CHIPS[step] ?? []).filter(
+    (chip) =>
+      meta.countries.includes(chip.country) &&
+      (chip.level !== "sector" || !chip.industry || meta.sectors.includes(chip.industry)),
+  );
+  const applyTryChip = (chip: DecompTryChip) => {
+    viewTouched.current = true;
+    onPrimaryChange?.(year, chip.country);
+    setGranState(chip.level);
+    const nextIndustry = chip.level === "sector" && chip.industry ? chip.industry : sector;
+    if (chip.level === "sector" && chip.industry) setSectorState(chip.industry);
+    onViewChange?.({ level: chip.level, industry: nextIndustry });
+  };
 
   const demoAvailable = country !== "";
   const requestKey = decompositionRequestKey(year, country);
@@ -890,11 +932,25 @@ export function DecompositionDemo({
             const share = model.shares?.[index];
             const segment = layout.segments[index];
             const shareText = share == null ? "无法算比重" : `占总量比重 ${percentText(share)}`;
+            const isPinned = pinned === part.key;
             return <span key={part.key}
-              className={`decomp-seg${hover && hover !== part.key ? " dim" : ""}`}
+              className={`decomp-seg${activePart && activePart !== part.key ? " dim" : ""}${isPinned ? " pinned" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isPinned}
+              aria-label={`${part.label}，当前值 ${amount(value)}，${shareText}${isPinned ? "，已固定高亮" : ""}`}
               style={{ position: "absolute", top: 0, bottom: 0, left: `${segment.leftPct}%`, width: `${segment.widthPct}%`, background: segment.negative ? negativeFill(part.color) : part.color }}
+              onClick={() => togglePin(part.key)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  togglePin(part.key);
+                } else if (event.key === "Escape" && pinned) {
+                  setPinned(null);
+                }
+              }}
               onMouseEnter={() => setHover(part.key)} onMouseLeave={() => setHover(null)}
-              title={`${part.label} · 当前值 ${amount(value)} · ${shareText}${segment.negative ? "（负值，位于零轴左侧）" : ""}`} />;
+              title={`${part.label} · 当前值 ${amount(value)} · ${shareText}${segment.negative ? "（负值，位于零轴左侧）" : ""}（点击固定高亮）`} />;
           })}
         </div>}
         {model.closure != null ? (
@@ -918,7 +974,7 @@ export function DecompositionDemo({
           values={model.values}
           shares={model.shares}
           unit={cfg.unit}
-          hover={hover}
+          hover={activePart}
           onHover={setHover}
           negativeNote={cfg.negativeNote}
           decimals={precision?.decimals}
@@ -969,20 +1025,58 @@ export function DecompositionDemo({
         </LabeledControl>
       </div>
       <p className="muted" role="note">单个行业仅供查看；本步报告材料记录所选国家同一年的国家整体指标。</p>
+      {tryChips.length > 0 && (
+        <div className="try-chips" role="group" aria-label="试试看快捷案例">
+          <span className="try-chips-label">试试看：</span>
+          {tryChips.map((chip) => {
+            const active =
+              country === chip.country &&
+              gran === chip.level &&
+              (chip.level !== "sector" || sector === chip.industry);
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                className={`try-chip${active ? " on" : ""}`}
+                aria-pressed={active}
+                onClick={() => applyTryChip(chip)}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="decomp-formula">
         <span className="df-total">{cfg.totalLabel}</span><span className="df-eq">=</span>
-        {cfg.parts.map((part, index) => (
-          <span key={part.key}>
-            {index > 0 && <span className="df-plus">+</span>}
-            <span
-              className={`df-term${hover === part.key ? " on" : ""}`}
-              style={hover === part.key ? { color: part.color, borderColor: part.color } : undefined}
-              onMouseEnter={() => setHover(part.key)} onMouseLeave={() => setHover(null)}
-            >{cfg.weightTotal && part.short
-                ? `${cjkSpace(part.short, "份额")} × ${cjkSpace(part.short, "段长度")}`
-                : part.short ?? part.label.split(" ")[0]}</span>
-          </span>
-        ))}
+        {cfg.parts.map((part, index) => {
+          const isActive = activePart === part.key;
+          const isPinned = pinned === part.key;
+          return (
+            <span key={part.key}>
+              {index > 0 && <span className="df-plus">+</span>}
+              <span
+                className={`df-term${isActive ? " on" : ""}${isPinned ? " pinned" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isPinned}
+                style={isActive ? { color: part.color, borderColor: part.color } : undefined}
+                onClick={() => togglePin(part.key)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    togglePin(part.key);
+                  } else if (event.key === "Escape" && pinned) {
+                    setPinned(null);
+                  }
+                }}
+                onMouseEnter={() => setHover(part.key)} onMouseLeave={() => setHover(null)}
+              >{cfg.weightTotal && part.short
+                  ? `${cjkSpace(part.short, "份额")} × ${cjkSpace(part.short, "段长度")}`
+                  : part.short ?? part.label.split(" ")[0]}</span>
+            </span>
+          );
+        })}
       </div>
       {panel()}
     </div>
@@ -1051,20 +1145,23 @@ export type TeachingNetworkEdge = {
   weight: number;
 };
 
-export function teachingNetworkEdgesForNode(nodeId: string): TeachingNetworkEdge[] {
-  return NET_EDGES.reduce<TeachingNetworkEdge[]>((edges, [from, to]) => {
-    if (to === nodeId) edges.push({ direction: "入边", neighbor: from, from, to, weight: 1 });
-    if (from === nodeId) edges.push({ direction: "出边", neighbor: to, from, to, weight: 1 });
-    return edges;
+export function teachingNetworkEdgesForNode(
+  nodeId: string,
+  edges: readonly [string, string][] = NET_EDGES,
+): TeachingNetworkEdge[] {
+  return edges.reduce<TeachingNetworkEdge[]>((list, [from, to]) => {
+    if (to === nodeId) list.push({ direction: "入边", neighbor: from, from, to, weight: 1 });
+    if (from === nodeId) list.push({ direction: "出边", neighbor: to, from, to, weight: 1 });
+    return list;
   }, []);
 }
 
-function computeCentrality() {
+function computeCentrality(edges: readonly [string, string][] = NET_EDGES) {
   const ids = NET_NODES.map((n) => n.id);
   const out: Record<string, string[]> = {};
   const incoming: Record<string, string[]> = {};
   ids.forEach((i) => { out[i] = []; incoming[i] = []; });
-  NET_EDGES.forEach(([a, b]) => { out[a].push(b); incoming[b].push(a); });
+  edges.forEach(([a, b]) => { out[a].push(b); incoming[b].push(a); });
 
   // 每个源点 BFS:dist、sigma(最短路条数)、preds
   const dist: Record<string, Record<string, number>> = {};
@@ -1290,13 +1387,27 @@ export function BetweennessPairTable({ node, pairs }: { node: string; pairs: rea
 }
 
 export function NetworkCentralityDemo() {
-  const C = useMemo(computeCentrality, []);
+  const [disabledEdges, setDisabledEdges] = useState<ReadonlySet<string>>(() => new Set());
+  const activeEdges = useMemo(
+    () => NET_EDGES.filter(([a, b]) => !disabledEdges.has(ekey(a, b))),
+    [disabledEdges],
+  );
+  const C = useMemo(() => computeCentrality(activeEdges), [activeEdges]);
   const [mode, setMode] = useState<NetworkDemoMode>("degree");
   const [sel, setSel] = useState<string>("DEU");
   const [focusedNode, setFocusedNode] = useState<string>("DEU");
   const nodeRefs = useRef(new Map<string, SVGGElement>());
   const instructionId = `network-demo-instruction-${useId().replaceAll(":", "")}`;
   const nodeIds = NET_NODES.map((node) => node.id);
+
+  const toggleEdge = (edgeId: string) => {
+    setDisabledEdges((previous) => {
+      const next = new Set(previous);
+      if (next.has(edgeId)) next.delete(edgeId);
+      else next.add(edgeId);
+      return next;
+    });
+  };
 
   const focusNode = (nodeId: string) => {
     setFocusedNode(nodeId);
@@ -1320,10 +1431,13 @@ export function NetworkCentralityDemo() {
   });
   const neighbors = new Set([...C.out[sel], ...C.incoming[sel]]);
 
-  const edgeActive = (a: string, b: string) =>
-    mode === "degree"
+  const edgeActive = (a: string, b: string) => {
+    const id = ekey(a, b);
+    if (disabledEdges.has(id)) return false;
+    return mode === "degree"
       ? a === sel || b === sel
-      : pathEdges.has(ekey(a, b));
+      : pathEdges.has(id);
+  };
 
   const selNode = NET_NODES.find((n) => n.id === sel)!;
   const reachablePaths = distancePaths.filter((item) => Number.isFinite(item.distance));
@@ -1331,7 +1445,7 @@ export function NetworkCentralityDemo() {
   const visualMax = Math.max(...NET_NODES.map((node) => networkDemoMetricValue(node.id, mode, C)), 1e-9);
   const nodeRadius = (nodeId: string) => 18 + (networkDemoMetricValue(nodeId, mode, C) / visualMax) * 20;
   const selectedValue = networkDemoMetricValue(sel, mode, C);
-  const selectedEdges = teachingNetworkEdgesForNode(sel);
+  const selectedEdges = teachingNetworkEdgesForNode(sel, activeEdges);
 
   return (
     <div className="demo-card">
@@ -1351,8 +1465,20 @@ export function NetworkCentralityDemo() {
             </button>
           ))}
         </div>
+        <span className="net-demo-edge-count">
+          当前连通边：{activeEdges.length} / {NET_EDGES.length}
+        </span>
+        {disabledEdges.size > 0 && (
+          <button
+            type="button"
+            className="secondary net-demo-reset-btn"
+            onClick={() => setDisabledEdges(new Set())}
+          >
+            重置 9 条边
+          </button>
+        )}
         <span className="muted" id={instructionId}>
-          选择节点后可查看它的指标值与相关边。
+          选择节点后可查看它的指标值与相关边；点选连线可断开或恢复该条边，观察指标实时变化。
           {/* Node radius follows the current measure in every mode (round 21: 接近中心性 resized nodes unexplained). */}
           圆的大小表示各节点的{NETWORK_DEMO_MODE_LABELS[mode]}，数值越大，圆越大。
         </span>
@@ -1372,6 +1498,8 @@ export function NetworkCentralityDemo() {
             </marker>
           </defs>
           {NET_EDGES.map(([a, b]) => {
+            const id = ekey(a, b);
+            const cut = disabledEdges.has(id);
             const na = NET_NODES.find((n) => n.id === a)!;
             const nb = NET_NODES.find((n) => n.id === b)!;
             const active = edgeActive(a, b);
@@ -1381,15 +1509,49 @@ export function NetworkCentralityDemo() {
             // Anchor the marker at its tip and leave room outside each node's current radius and border.
             const startOffset = nodeRadius(a) + 4;
             const endOffset = nodeRadius(b) + 4;
+            const x1 = na.x + ux * startOffset;
+            const y1 = na.y + uy * startOffset;
+            const x2 = nb.x - ux * endOffset;
+            const y2 = nb.y - uy * endOffset;
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2;
+            const edgeLabel = `有向边 ${a} → ${b}，${cut ? "已断开，可恢复" : "已连通，可断开"}`;
             return (
-              <line
-                key={ekey(a, b)}
-                x1={na.x + ux * startOffset} y1={na.y + uy * startOffset}
-                x2={nb.x - ux * endOffset} y2={nb.y - uy * endOffset}
-                stroke={active ? "#4b47e0" : "#d8dbe6"}
-                strokeWidth={active ? 3.5 : 1.5}
-                markerEnd="url(#net-demo-arrow)"
-              />
+              <g
+                key={id}
+                className={`net-demo-edge${cut ? " is-cut" : ""}`}
+                data-edge={id}
+                role="switch"
+                tabIndex={0}
+                aria-checked={!cut}
+                aria-label={edgeLabel}
+                onClick={() => toggleEdge(id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggleEdge(id);
+                  }
+                }}
+                style={{ cursor: "pointer" }}
+              >
+                <title>{edgeLabel}</title>
+                {/* Wide transparent hit path (path, not line, to preserve strict `.net-demo-svg line` arrow geometry). */}
+                <path d={`M ${x1} ${y1} L ${x2} ${y2}`} fill="none" stroke="transparent" strokeWidth={14} />
+                <line
+                  x1={x1} y1={y1}
+                  x2={x2} y2={y2}
+                  stroke={cut ? "#c6cbd8" : active ? "#4b47e0" : "#d8dbe6"}
+                  strokeWidth={cut ? 1.5 : active ? 3.5 : 1.5}
+                  strokeDasharray={cut ? "5 4" : undefined}
+                  markerEnd={cut ? undefined : "url(#net-demo-arrow)"}
+                />
+                {cut && (
+                  <g pointerEvents="none">
+                    <circle cx={mx} cy={my} r={7.5} fill="#fff" stroke="#c0392b" strokeWidth={1.2} />
+                    <text x={mx} y={my + 3.5} textAnchor="middle" fontSize="10" fontWeight="700" fill="#c0392b">×</text>
+                  </g>
+                )}
+              </g>
             );
           })}
           {NET_NODES.map((n) => {
@@ -1447,6 +1609,7 @@ export function NetworkCentralityDemo() {
         <div className="net-demo-panel">
           <div className="ndp-live" role="status" aria-live="polite" aria-atomic="true">
             已选择节点 <b>{selNode.label}</b>（{sel}）；{NETWORK_DEMO_MODE_LABELS[mode]} = <b>{networkDemoMetricText(selectedValue, mode)}</b>
+            {disabledEdges.size > 0 && <>（已断开 {disabledEdges.size} 条边）</>}
           </div>
           <div className="ndp-node">节点 <b>{selNode.label}</b>（{sel}）</div>
           {mode === "degree" ? (
@@ -1511,7 +1674,11 @@ export function NetworkCentralityDemo() {
                 <tr><th scope="col">方向</th><th scope="col">相邻节点</th><th scope="col">有向边</th></tr>
               </thead>
               <tbody>
-                {selectedEdges.map((edge) => (
+                {selectedEdges.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="muted">当前无连通入边或出边（点选虚线边可恢复）</td>
+                  </tr>
+                ) : selectedEdges.map((edge) => (
                   <tr key={`${edge.direction}-${edge.from}-${edge.to}`}>
                     <td>{edge.direction}</td>
                     <th scope="row">{edge.neighbor}</th>

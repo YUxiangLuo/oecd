@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "../../api";
 import type { DbMeta, DbSlice, Meta } from "../../types";
 import { DatabaseGuide, DbLab, type DbStepState } from "./db-lab";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); mock.restore(); });
 
 test("R24-04 saves the card sentence for each year/table and zero cell without migrating old material", async () => {
   spyOn(api, "dbMeta").mockResolvedValue({ ...DB_META, years: [2019, 2020] });
@@ -328,5 +328,56 @@ describe("step 1 round 10 fixes", () => {
     const header = view.container.querySelector('th[scope="col"][aria-label^="USA"]')!;
     expect(header.getAttribute("title")).toContain("USA");
     expect(header.querySelector("button")).toBeNull();
+  });
+
+  test("Step 1 试试看 chips drive table & sector controls without overwriting an existing observation", async () => {
+    const richMeta: DbMeta = {
+      ...DB_META,
+      sectors: ["D01T02", "C26"],
+    };
+    spyOn(api, "dbMeta").mockResolvedValue(richMeta);
+    const sliceSpy = spyOn(api, "dbSlice").mockImplementation(async ({ year, table }) => ({
+      year,
+      table,
+      total: 1,
+      page: 1,
+      page_size: 25,
+      columns: table === "accounts" ? ["TLS", "VA", "OUT"] : ["USA_C26"],
+      rows: [table === "accounts" ? { row: "CHN_C26", TLS: -1, VA: 20, OUT: 40 } : { row: "CHN_C26", USA_C26: 99 }],
+      row_summaries: [],
+    }));
+    const saves: Partial<DbStepState>[] = [];
+    const existing = { row: "CHN_D01T02", column: "USA_D01T02", value: 12, year: 2020, table: "z" };
+    render(
+      <DbLab
+        releaseMeta={null}
+        state={{
+          data: { observation: existing },
+          save: (patch) => saves.push(patch),
+          complete: false,
+          syncing: false,
+          syncError: null,
+          syncNow: () => {},
+        }}
+      />,
+    );
+    const zChip = await screen.findByRole("button", { name: /看电子跨国投入/ });
+    fireEvent.click(zChip);
+    await waitFor(() =>
+      expect(sliceSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ table: "z", rowCountry: "CHN", colCountry: "USA", rowSector: "C26", colSector: "C26" }),
+        expect.anything(),
+      ),
+    );
+
+    const accChip = screen.getByRole("button", { name: /看 CHN 账户项/ });
+    fireEvent.click(accChip);
+    await waitFor(() =>
+      expect(sliceSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ table: "accounts", rowCountry: "CHN", rowSector: "" }),
+        expect.anything(),
+      ),
+    );
+    expect(saves.every((patch) => !("observation" in patch))).toBe(true);
   });
 });

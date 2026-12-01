@@ -635,3 +635,104 @@ test("the model's equation reads its lagged X and its controls as symbols, not c
   // The single-X model's wording is unchanged.
   expect(equationSymbol({ text: "β·teaching_tariff_exposure_ijt", term: "policy" })).toBe("β·X_ijt");
 });
+
+describe("Steps 11–14 industry trends tab & quick preset strip", () => {
+  const teachingIndustriesFixture = {
+    version: "step10-tariff-teaching-v13",
+    data_kind: "simulated_teaching_v13" as const,
+    disclaimer: "课程关税实验数据集",
+    generated_data_note: GENERATED_DATA_NOTE,
+    country: null,
+    country_wave: null,
+    country_taxed: null,
+    country_start_year: null,
+    industry_scope: "taxed_countries" as const,
+    years: [2016, 2017, 2018, 2019, 2020],
+    pre_years: [2016, 2017],
+    post_years: [2018, 2019, 2020],
+    policy_year: 2018,
+    policy_years: [2018, 2019],
+    excluded_note: "首年无出口行业不进入样本。",
+    sample: {
+      countries: 75, taxed_countries: 37, untaxed_countries: 38,
+      first_wave_countries: 14, second_wave_countries: 23,
+      industries: 2, goods_industries: 1, services_industries: 1,
+    },
+    outcome_meta: {
+      trade: { key: "FVA_share", label: "外国增加值项占比", kind: "share", unit: "比例（展示为百分点）" },
+      production: { key: "3b_VA_GVC_C_share", label: "复杂 GVC 生产份额", kind: "share", unit: "比例（展示为百分点）" },
+      length: { key: "PLv_GVC", label: "前向 GVC 段长度", kind: "length", unit: "长度单位" },
+      network: { key: "weighted_degree", label: "加权总度", kind: "network", unit: "中心性单位" },
+    },
+    summary: {
+      trade: { goods_delta_post: -0.05, services_delta_post: -0.03, goods_minus_services_post: -0.02, goods_delta_last: -0.07, services_delta_last: -0.05, goods_minus_services_last: -0.02 },
+      production: { goods_delta_post: -0.04, services_delta_post: -0.02, goods_minus_services_post: -0.02, goods_delta_last: -0.05, services_delta_last: -0.03, goods_minus_services_last: -0.02 },
+      length: { goods_delta_post: -0.2, services_delta_post: -0.1, goods_minus_services_post: -0.1, goods_delta_last: -0.3, services_delta_last: -0.2, goods_minus_services_last: -0.1 },
+      network: { goods_delta_post: -350, services_delta_post: -230, goods_minus_services_post: -120, goods_delta_last: -500, services_delta_last: -340, goods_minus_services_last: -160 },
+    },
+    sector_group_trends: {
+      trade: {
+        wave1_goods: series(-0.09), wave1_services: series(-0.06),
+        wave2_goods: series(-0.05, 3), wave2_services: series(-0.03, 3),
+        untaxed_goods: series(-0.03), untaxed_services: series(-0.03),
+      },
+      production: {}, length: {}, network: {},
+    },
+    industries: [
+      {
+        industry: "C29", group: "goods" as const, n_countries: 37, mean_w: 0.16, mean_x_last: 0.04,
+        outcomes: {
+          trade: { pre_mean: 0.3, post_mean: 0.25, last_value: 0.23, delta_post: -0.05, delta_last: -0.07, series: series(-0.07) },
+          production: { pre_mean: 0.2, post_mean: 0.16, last_value: 0.15, delta_post: -0.04, delta_last: -0.05, series: series(-0.05) },
+          length: { pre_mean: 3.5, post_mean: 3.3, last_value: 3.2, delta_post: -0.2, delta_last: -0.3, series: series(-0.3) },
+          network: { pre_mean: 2000, post_mean: 1650, last_value: 1500, delta_post: -350, delta_last: -500, series: series(-500) },
+        },
+      },
+      {
+        industry: "K", group: "services" as const, n_countries: 37, mean_w: 0.12, mean_x_last: 0,
+        outcomes: {
+          trade: { pre_mean: 0.2, post_mean: 0.17, last_value: 0.15, delta_post: -0.03, delta_last: -0.05, series: series(-0.05) },
+          production: { pre_mean: 0.1, post_mean: 0.08, last_value: 0.07, delta_post: -0.02, delta_last: -0.03, series: series(-0.03) },
+          length: { pre_mean: 4.0, post_mean: 3.9, last_value: 3.8, delta_post: -0.1, delta_last: -0.2, series: series(-0.2) },
+          network: { pre_mean: 1500, post_mean: 1270, last_value: 1160, delta_post: -230, delta_last: -340, series: series(-340) },
+        },
+      },
+    ],
+  };
+
+  test("Section 1 Tab 2 lazy-mounts TeachingIndustryTrendsPanel only on click and navigates to Step 10", async () => {
+    mockApis();
+    const indSpy = spyOn(api, "teachingIndustries").mockResolvedValue(teachingIndustriesFixture);
+    const navigated: number[] = [];
+    render(<RegressionRunLab step={step} meta={meta} state={state} onNavigateStep={(n) => navigated.push(n)} />);
+
+    await screen.findByRole("img", { name: /加税前后：各组外国增加值项占比的平均变化/ });
+    expect(indSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: /按行业看变化/ }));
+    await waitFor(() => expect(indSpy).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("img", { name: /分行业类别：货物（加税）与非货物（免税 X=0）/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "前往步骤 10 真实对照" }));
+    expect(navigated).toEqual([10]);
+  });
+
+  test("QuickPresetStrip surfaces the 3 core presets after result and opens + triggers the workbench on click", async () => {
+    mockApis();
+    const runSpy = spyOn(api, "runRegression").mockResolvedValue({ ...FVA(), benchmark } as never);
+    render(<RegressionRunLab step={step} meta={meta} state={{ ...state, data: { run: FVA() } as never }} />);
+
+    const strip = await screen.findByRole("region", { name: "快捷模型对比实验" });
+    const buttons = [...strip.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["去掉汇率变动", "去掉 GDP 对数", "去掉贸易开放度"]);
+
+    // Workbench stays folded until a quick preset is clicked.
+    const details = document.querySelector<HTMLDetailsElement>("details#regression-model")!;
+    expect(details.hasAttribute("open")).toBe(false);
+
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(details.open).toBe(true));
+    await waitFor(() => expect(runSpy).toHaveBeenCalledTimes(1));
+    expect(runSpy.mock.calls[0][3]).toEqual(workbenchOptions.presets[0].spec);
+  });
+});

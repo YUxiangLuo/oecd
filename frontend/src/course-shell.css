@@ -32,6 +32,38 @@
 .student-manual-link svg { flex: none; }
 .student-manual-format { margin-left: auto; font-size: 10px; letter-spacing: .04em; }
 
+/* ---------- 页内五阶段水平引导条（随内容滚动，零固定顶栏占用） ---------- */
+.course-stage-stepper { margin: 0 0 12px; }
+.stage-stepper-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+}
+.stage-stepper-item { min-width: 0; }
+.stage-stepper-btn {
+  width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px;
+  padding: 7px 10px; border-radius: 10px; border: 1px solid #dfe3ee; background: #fff;
+  color: #374151; font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; text-align: left; transition: border-color 0.15s, background 0.15s;
+}
+.stage-stepper-btn:hover { border-color: #b7b4ed; background: #fafaff; }
+.stage-stepper-btn:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+.stage-stepper-badge {
+  flex: none; width: 20px; height: 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #eef0f6; color: #374151; font-size: 10.5px; font-weight: 700;
+}
+.stage-stepper-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-stepper-count { flex: none; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #525a6e; }
+.stage-stepper-btn--active { border-color: #4b47e0; background: #f1f0ff; color: #2a268f; }
+.stage-stepper-btn--active .stage-stepper-badge { background: #4b47e0; color: #fff; }
+.stage-stepper-btn--active .stage-stepper-count { color: #3e39b8; }
+.stage-stepper-btn--done { border-color: #9bd4b3; background: #eef9f2; color: #0b5b2e; }
+.stage-stepper-btn--done .stage-stepper-badge { background: #0a7a3c; color: #fff; }
+.stage-stepper-btn--done .stage-stepper-count { color: #0d6835; }
+.stage-stepper-btn--partial { border-color: #e5cb85; background: #fffaf0; color: #6a4700; }
+.stage-stepper-btn--partial .stage-stepper-badge { background: #8f5e00; color: #fff; }
+.stage-stepper-btn--partial .stage-stepper-count { color: #6a4700; }
+
 /* ---------- 共享首屏任务卡 ---------- */
 .step-task-card {
   margin: 0 0 16px; padding: 16px 18px; border: 1px solid #d9dded;
@@ -68,6 +100,32 @@
 .step-task-list li + li::before { margin-left: 0; }
 /* No arrows between items: the numbers give the order, and an arrow left at a line end pointed at nothing. */
 .step-task-list { column-gap: 18px; }
+/* 本步三阶段动态流程条（准备材料 → 理解题 → 下一步）与单步快捷跳转。 */
+.step-flow-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px;
+  margin-top: 10px; padding-top: 9px; border-top: 1px dashed #dde0ee;
+}
+.step-task-card.compact .step-flow-bar { margin-top: 8px; padding-top: 7px; }
+.step-flow-phases { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.step-flow-phase { display: inline-flex; align-items: center; gap: 6px; }
+.step-flow-arrow { color: #7a8396; font-size: 11px; }
+.step-flow-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  border: 1px solid #e1e4ee; background: #f5f6fa; color: #525a6e;
+}
+.step-flow-phase--active .step-flow-pill { border-color: #8f8be8; background: #eeedff; color: #322ea8; }
+.step-flow-phase--done .step-flow-pill { border-color: #a9dec0; background: #e9f8ef; color: #0a6634; }
+.step-flow-action {
+  flex: none; padding: 5px 12px; border-radius: 8px; border: 1px solid #4b47e0;
+  background: #fff; color: #3733b5; font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
+}
+.step-flow-action:hover { background: #f0efff; }
+.step-flow-action:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+.step-flow-action--primary { background: #4b47e0; color: #fff; border-color: #4b47e0; }
+.step-flow-action--primary:hover { background: #3b37c2; }
+.step-quiz-anchor:focus { outline: none; }
 /* After submission the task lines still describe automatic recording: this note sits above them. */
 .step-task-locked {
   max-width: 900px; margin: 10px 0 0; padding: 6px 10px; border-radius: 8px;
@@ -391,16 +449,21 @@ button.footer-next:hover { text-decoration: underline; }
 @media (max-width: 1199px) {
   .sidebar { width: 240px; }
   .sidebar-head { padding: 16px 16px 12px; }
-  .topbar { height: auto; min-height: 56px; flex-wrap: wrap; row-gap: 6px; padding: 8px 16px; }
-  .topbar-user { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; min-width: 0; }
-  .brand-name-full { display: none; }
-  .brand-name-short { display: inline; }
+  .topbar { height: auto; min-height: 56px; flex-wrap: wrap; gap: 10px; row-gap: 6px; padding: 8px 16px; }
+  .topbar h1 { font-size: 13.5px; }
+  .topbar-user { flex-wrap: wrap; justify-content: flex-end; gap: 6px; row-gap: 6px; min-width: 0; }
+  .topbar-user .role-chip { max-width: 120px; }
+  .topbar-user button { padding: 5px 9px; }
   .step-header-bar { flex-wrap: wrap; gap: 8px 16px; padding: 12px 20px; }
   .step-header-bar .big-num { font-size: 34px; }
   /* The title keeps a line of its own width; the buttons move under it rather than off screen. */
   .step-header-mid { flex: 1 1 320px; }
   .nav-btns { flex: none; }
   .content { padding: 16px 18px 32px; }
+  .stage-stepper-list { gap: 6px; }
+  .stage-stepper-btn { padding: 6px 8px; gap: 5px; font-size: 11.5px; }
+  .stage-stepper-badge { width: 18px; height: 18px; font-size: 10px; }
+  .stage-stepper-count { font-size: 10.5px; }
   .stepfooter { gap: 10px; padding: 0 16px; }
   .footer-loc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }

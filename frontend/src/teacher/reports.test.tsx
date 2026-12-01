@@ -6,7 +6,9 @@ import { TeacherWorkspace } from "../app-shell";
 import type { StudentRow, TeacherReport } from "../types";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  GRADE_RUBRIC, GradeView, RELOADED_OVER_REVIEW_NOTE, RELOADED_REVIEW_NOTE, REPORT_FILTER_LABELS, ReportRowAction, STALE_REVIEW_HINT, UNCHANGED_REVIEW_HINT, reportRowAction, reportsEmptyState,
+  appendFeedbackText, formatRubricBreakdown, GRADE_RUBRIC, GradeView, QUICK_FEEDBACK_CHIPS,
+  RELOADED_OVER_REVIEW_NOTE, RELOADED_REVIEW_NOTE, REPORT_FILTER_LABELS, ReportRowAction,
+  STALE_REVIEW_HINT, UNCHANGED_REVIEW_HINT, reportRowAction, reportsEmptyState,
   reviewPosition, OUTDATED_REPORT_NOTE, OUTDATED_REPORT_LABEL,
 } from "./reports";
 
@@ -697,4 +699,112 @@ test("the review page prints: a button calls the browser's print, and the paper 
   } finally {
     window.print = original;
   }
+});
+
+describe("structured rubric scoring, quick feedback chips, and keyboard shortcuts", () => {
+  const pendingReport: TeacherReport = { ...report, state: "pending", score: null, feedback: "" };
+
+  test("formatRubricBreakdown and appendFeedbackText deduplicate and enforce 4000-codepoint limit", () => {
+    expect(formatRubricBreakdown([24, 20, null, 25])).toBe("【分项评分】概念与衔接 24/25 · 证据使用 20/25 · 识别与边界 0/25 · 表达与可复核性 25/25");
+    const first = appendFeedbackText("", "第一句。");
+    expect(first).toEqual({ next: "第一句。", cut: false, added: true });
+    expect(appendFeedbackText(first.next, "第一句。")).toEqual({ next: "第一句。", cut: false, added: false });
+    expect(appendFeedbackText("已有内容   ", "追加内容")).toEqual({ next: "已有内容\n追加内容", cut: false, added: true });
+    // Astral emoji counts as 1 code point just like the backend
+    const nearLimit = "😀".repeat(3998);
+    const truncated = appendFeedbackText(nearLimit, "补充评语");
+    expect(truncated.cut).toBe(true);
+    expect(truncated.added).toBe(true);
+    expect([...truncated.next].length).toBe(4000);
+  });
+
+  test("rubric sliders and tier buttons auto-sum into the single spinbutton, write to feedback, and reset on manual edit or report switch", () => {
+    const view = render(<GradeView data={pendingReport} grader="teacher" onBack={() => {}} onReload={() => {}} />);
+    // Strictly one numeric spinbutton and one feedback textbox for E2E/a11y compatibility
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(1);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+
+    const scoreInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    const feedbackInput = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+    fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 24 分" }));
+    fireEvent.change(screen.getByRole("slider", { name: "证据使用分项分（0–25）" }), { target: { value: "21" } });
+    fireEvent.click(screen.getByRole("button", { name: "识别与边界设为 20 分" }));
+    fireEvent.change(screen.getByRole("slider", { name: "表达与可复核性分项分（0–25）" }), { target: { value: "22" } });
+
+    expect(scoreInput.value).toBe("87");
+    expect(screen.getByText(/分项合计：/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "写入评语" }));
+    expect(feedbackInput.value).toContain("【分项评分】概念与衔接 24/25 · 证据使用 21/25 · 识别与边界 20/25 · 表达与可复核性 22/25");
+
+    // Manual score edit clears rubric subscores so there is no misleading stale breakdown
+    fireEvent.change(scoreInput, { target: { value: "90" } });
+    expect(screen.queryByRole("button", { name: "写入评语" })).toBeNull();
+
+    // Setting a subscore again, then switching report revision resets subscores
+    fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 24 分" }));
+    expect(screen.getByRole("button", { name: "清空分项" })).toBeTruthy();
+    view.rerender(<GradeView data={{ ...pendingReport, account_id: 8 }} grader="teacher" onBack={() => {}} onReload={() => {}} />);
+    expect(screen.queryByRole("button", { name: "清空分项" })).toBeNull();
+  });
+
+  test("quick feedback chips append deduplicated text and respect the 4000-codepoint cap", () => {
+    render(<GradeView data={pendingReport} grader="teacher" onBack={() => {}} onReload={() => {}} />);
+    const feedback = screen.getByRole("textbox") as HTMLTextAreaElement;
+    const chip = QUICK_FEEDBACK_CHIPS[0];
+    const chipBtn = screen.getByRole("button", { name: `+ ${chip.label}` });
+
+    fireEvent.click(chipBtn);
+    expect(feedback.value).toBe(chip.text);
+    // Clicking same chip again does not duplicate it
+    fireEvent.click(chipBtn);
+    expect(feedback.value).toBe(chip.text);
+
+    // Near 4000 chars, appending another chip caps at 4000 and announces truncation
+    fireEvent.change(feedback, { target: { value: "字".repeat(3995) } });
+    fireEvent.click(screen.getByRole("button", { name: `+ ${QUICK_FEEDBACK_CHIPS[1].label}` }));
+    expect([...feedback.value].length).toBe(4000);
+    expect(screen.getByText("超过 4000 字上限，多出的内容没有保留。")).toBeTruthy();
+  });
+
+  test("Ctrl/Cmd+Enter submits (and Shift stays on current), while IME composing Enter does not submit", async () => {
+    const grade = spyOn(api.classroom, "grade").mockResolvedValue({ ...pendingReport, state: "graded", score: 85 });
+    const onBack = mock(() => {});
+    const onNext = mock(() => {});
+    try {
+      const first = render(
+        <GradeView data={pendingReport} grader="teacher" onBack={onBack} onNext={onNext} onReload={() => {}} />,
+      );
+      const panel = first.container.querySelector(".grade-panel") as HTMLElement;
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "85" } });
+
+      // IME composition guard (keyCode 229 or nativeEvent.isComposing) must NOT submit
+      fireEvent.keyDown(panel, { key: "Enter", ctrlKey: true, keyCode: 229 });
+      expect(grade).not.toHaveBeenCalled();
+
+      // Ctrl+Shift+Enter saves without advancing (calls onBack(true))
+      await act(async () => {
+        fireEvent.keyDown(panel, { key: "Enter", ctrlKey: true, shiftKey: true });
+      });
+      expect(grade).toHaveBeenCalledTimes(1);
+      expect(onBack).toHaveBeenCalledWith(true);
+      expect(onNext).not.toHaveBeenCalled();
+      first.unmount();
+
+      // Cmd+Enter with onNext saves and moves to next (calls onNext(true))
+      const second = render(
+        <GradeView data={pendingReport} grader="teacher" onBack={onBack} onNext={onNext} onReload={() => {}} />,
+      );
+      const panel2 = second.container.querySelector(".grade-panel") as HTMLElement;
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "88" } });
+      await act(async () => {
+        fireEvent.keyDown(panel2, { key: "Enter", metaKey: true });
+      });
+      expect(grade).toHaveBeenCalledTimes(2);
+      expect(onNext).toHaveBeenCalledWith(true);
+    } finally {
+      grade.mockRestore();
+    }
+  });
 });

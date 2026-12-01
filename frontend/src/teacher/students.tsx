@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { LabeledControl, ScrollableRegion } from "../a11y";
 import { api, ApiError } from "../api";
 import { useAsync } from "../labs/shared";
-import type { AcademicSemester, StudentRow } from "../types";
+import type { AcademicSemester, StudentRow, StudentStatusFilter } from "../types";
 import { userFacingRequestError } from "../user-facing-error";
-import { AcademicFilters, matchesAcademicFilter, enrollmentLabel, UNASSIGNED_CLASS } from "./academic-filter";
+import { AcademicFilters, activeFirst, matchesAcademicFilter, enrollmentLabel, UNASSIGNED_CLASS } from "./academic-filter";
+import { triggerBlobDownload } from "./export";
 import { batchClassOptions, StudentBatchModal } from "./student-batch";
+import { StudentProgressModal } from "./student-progress-modal";
 import { normalizeLabel, searchKey, stripInvisibleEdges } from "./text";
 import { showToast } from "../toast";
 import { EmptyState, LoadFailure, Modal, SearchInput, StatusPill, Toolbar, useFieldErrorFocus, useModalErrorFocus, useRefetchOnVisible } from "./ui";
@@ -106,18 +108,52 @@ export function newStudentError(student: NewStudent): string | null {
   return newStudentProblem(student)?.message ?? null;
 }
 
-type ModalState = null | { type: "student" } | { type: "batch" } | { type: "name" | "student_no" | "password" | "enrollment"; student: StudentRow };
+type ModalState =
+  | null
+  | { type: "student" }
+  | { type: "batch" }
+  | { type: "batch_enrollment"; accountIds: number[] }
+  | { type: "progress"; student: StudentRow }
+  | { type: "name" | "student_no" | "password" | "enrollment"; student: StudentRow };
 
 /* ---------- 排序与汇总 ---------- */
 
 export type StudentSortKey = "name" | "student_no" | "progress" | "report" | "score" | "activity" | "login";
 export type StudentSort = { key: StudentSortKey; direction: "ascending" | "descending" } | null;
+export type StudentListViewState = {
+  query: string;
+  semesterId: number | null;
+  classId: number | null;
+  statusFilter: StudentStatusFilter;
+  stepMissing: number | null;
+  sort: StudentSort;
+};
 
 /** The dashboard keeps this view while a student report is open; rows are fetched again on return. */
 export function useStudentListView() {
-  return useState<{ query: string; semesterId: number | null; classId: number | null; sort: StudentSort }>({
-    query: "", semesterId: null, classId: null, sort: null,
+  return useState<StudentListViewState>({
+    query: "", semesterId: null, classId: null, statusFilter: "all", stepMissing: null, sort: null,
   });
+}
+
+/** Exact client-side parity with backend `matches_student_filters` status logic. */
+export function matchesStudentStatus(student: StudentRow, status: StudentStatusFilter): boolean {
+  if (status === "all") return true;
+  if (status === "graded") return student.report_state === "graded";
+  if (status === "pending") return student.report_state === "pending";
+  if (status === "draft") return student.report_state === "draft";
+  if (status === "outdated") {
+    return Boolean(student.report_outdated) && (student.report_state === "pending" || student.report_state === "graded");
+  }
+  const started = student.report_state !== "pending"
+    && student.report_state !== "graded"
+    && (student.verified_completed_count > 0 || student.report_state === "draft" || Boolean(student.last_valid_activity));
+  if (status === "in_progress") return started;
+  return student.report_state !== "pending"
+    && student.report_state !== "graded"
+    && student.report_state !== "draft"
+    && student.verified_completed_count === 0
+    && !student.last_valid_activity;
 }
 
 /** 未生成 → 草稿 → 待评阅 → 已评阅: ascending puts the students furthest from handing in first. */
@@ -180,18 +216,59 @@ export function summarizeStudents(students: readonly StudentRow[]): StudentSumma
   return summary;
 }
 
-export function StudentSummaryBar({ summary }: { summary: StudentSummary }) {
-  const items: [string, string | number, string?][] = [
-    ["共", `${summary.total} 人`],
-    ["未开始", summary.notStarted, NOT_STARTED_HINT],
-    ["已开始（未提交）", summary.inProgress, STARTED_HINT],
-    ["已提交待评阅", summary.pending],
-    ["已评阅", summary.graded],
-    ["平均分", summary.averageScore ?? "—", "已评阅报告的平均分"],
+export function StudentSummaryBar({
+  summary,
+  statusFilter = "all",
+  draftCount = 0,
+  outdatedCount = 0,
+  onSelectStatus,
+}: {
+  summary: StudentSummary;
+  statusFilter?: StudentStatusFilter;
+  draftCount?: number;
+  outdatedCount?: number;
+  onSelectStatus?: (status: StudentStatusFilter) => void;
+}) {
+  const filterItems: { status: StudentStatusFilter; label: string; value: string | number; hint?: string }[] = [
+    { status: "all", label: "共", value: `${summary.total} 人` },
+    { status: "not_started", label: "未开始", value: summary.notStarted, hint: NOT_STARTED_HINT },
+    { status: "in_progress", label: "已开始（未提交）", value: summary.inProgress, hint: STARTED_HINT },
+    { status: "pending", label: "已提交待评阅", value: summary.pending },
+    { status: "graded", label: "已评阅", value: summary.graded },
   ];
+  if (draftCount > 0 || statusFilter === "draft") {
+    filterItems.push({ status: "draft", label: "草稿（未提交）", value: draftCount, hint: "已生成报告草稿、尚未提交给老师的学生" });
+  }
+  if (outdatedCount > 0 || statusFilter === "outdated") {
+    filterItems.push({ status: "outdated", label: "改过记录未重交", value: outdatedCount, hint: "已提交报告后又改动了实验记录、尚未更新提交的学生" });
+  }
+  const toggle = (status: StudentStatusFilter) => {
+    if (!onSelectStatus) return;
+    if (status === "all") onSelectStatus("all");
+    else onSelectStatus(statusFilter === status ? "all" : status);
+  };
   return (
     <ul className="student-summary" aria-label="当前列表概况">
-      {items.map(([label, value, hint]) => <li key={label} title={hint}><span>{label}</span><b>{value}</b></li>)}
+      {filterItems.map((item) => {
+        const active = statusFilter === item.status;
+        return (
+          <li key={item.label} title={item.hint} className={active ? "active" : undefined}>
+            {onSelectStatus ? (
+              <button
+                type="button"
+                className="summary-filter-btn"
+                aria-pressed={active}
+                onClick={() => toggle(item.status)}
+              >
+                <span>{item.label}</span><b>{item.value}</b>
+              </button>
+            ) : (
+              <><span>{item.label}</span><b>{item.value}</b></>
+            )}
+          </li>
+        );
+      })}
+      <li key="平均分" title="已评阅报告的平均分"><span>平均分</span><b>{summary.averageScore ?? "—"}</b></li>
     </ul>
   );
 }
@@ -355,8 +432,12 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
     return () => document.removeEventListener("pointerdown", close);
   }, []);
   const localView = useStudentListView();
-  const [{ query, semesterId, classId, sort }, setView] = viewState ?? localView;
+  const [{ query, semesterId, classId, statusFilter, stepMissing, sort }, setView] = viewState ?? localView;
   const [modal, setModal] = useState<ModalState>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [batchSelectMode, setBatchSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   // Keep the table while it reloads after an edit: clearing it flashed "暂无学生" and lost the scroll position.
   const { data: loaded, error, status, retry } = useAsync<{ students: StudentRow[] }>(() => api.classroom.students(), [refresh], { keepPreviousData: true });
   // Progress changes during class: refresh when the teacher comes back to this tab (not while a dialog is open).
@@ -396,15 +477,73 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
   const semesters = academic?.semesters ?? [];
   // Compared with full-width punctuation folded too (names stored before it was kept as typed have ASCII).
   const needle = searchKey(query);
-  const students = sortStudents(all
+  // Summary counts stay on the academic+search cohort BEFORE status/step filters so sibling buckets stay visible.
+  const baseCohort = all
     .filter((student) => matchesAcademicFilter(student.enrollments, semesterId, classId))
     .filter((student) => !needle || [student.display_name, student.username, student.student_no]
-      .some((value) => searchKey(value ?? "").includes(needle))), sort);
+      .some((value) => searchKey(value ?? "").includes(needle)));
+  const draftCount = baseCohort.filter((student) => student.report_state === "draft").length;
+  const outdatedCount = baseCohort.filter((student) => student.report_outdated && (student.report_state === "pending" || student.report_state === "graded")).length;
+  const students = sortStudents(
+    baseCohort
+      .filter((student) => matchesStudentStatus(student, statusFilter))
+      .filter((student) => stepMissing == null || student.completion_missing.includes(stepMissing)),
+    sort,
+  );
   const submitted = students.filter((student) => student.report_state === "pending" || student.report_state === "graded").map((student) => student.id);
+  const visibleIds = students.map((student) => student.id);
+  const selectedInView = selectedIds.filter((id) => visibleIds.includes(id));
+  const allVisibleSelected = visibleIds.length > 0 && selectedInView.length === Math.min(visibleIds.length, 200);
   // The batch import starts in the class being looked at, when it can still take students.
   const batchClassId = classId != null && classId !== UNASSIGNED_CLASS && batchClassOptions(semesters).some((option) => option.id === classId) ? classId : null;
   const header = (label: string, key: StudentSortKey, extra: { className?: string; title?: string; describedBy?: string } = {}) =>
     <SortableHeader label={label} sortKey={key} sort={sort} onSort={(next) => setView((current) => ({ ...current, sort: nextStudentSort(current.sort, next) }))} {...extra} />;
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds((current) => {
+      if (current.includes(id)) return current.filter((item) => item !== id);
+      if (current.length >= 200) {
+        showToast("每次最多批量调整 200 名学生的分班", "info");
+        return current;
+      }
+      return [...current, id];
+    });
+  };
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedIds((current) => current.filter((id) => !visibleSet.has(id)));
+      return;
+    }
+    const capped = visibleIds.slice(0, 200);
+    if (visibleIds.length > 200) showToast("每次最多批量调整 200 名学生，已选择当前前 200 名", "info");
+    setSelectedIds(capped);
+  };
+  const exitBatchSelect = () => {
+    setBatchSelectMode(false);
+    setSelectedIds([]);
+  };
+  const handleExport = async () => {
+    if (exporting || students.length === 0) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const { blob, filename } = await api.classroom.exportStudentsCsv({
+        term_id: semesterId,
+        class_id: classId,
+        q: query,
+        status: statusFilter,
+        step_missing: stepMissing,
+      });
+      triggerBlobDownload(blob, filename);
+      showToast(`已导出 ${students.length} 名学生的进度与成绩 CSV`);
+    } catch (cause) {
+      setExportError(userFacingRequestError(cause, "导出 CSV 失败"));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const hasActiveFilter = Boolean(needle) || semesterId != null || classId != null || statusFilter !== "all" || stepMissing != null;
 
   return (
     <div>
@@ -425,11 +564,59 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
         />
         <div className="toolbar-actions">
           <button type="button" onClick={() => { setRefresh((value) => value + 1); onRefresh?.(); }}>刷新列表</button>
+          <button type="button" disabled={exporting || students.length === 0} onClick={() => void handleExport()}>
+            {exporting ? "导出中…" : "导出 CSV"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={batchSelectMode}
+            disabled={all.length === 0}
+            onClick={() => {
+              if (batchSelectMode) exitBatchSelect();
+              else setBatchSelectMode(true);
+            }}
+          >
+            {batchSelectMode ? "取消批量分班" : "批量分班"}
+          </button>
           <button type="button" onClick={() => setModal({ type: "batch" })}>批量导入学生</button>
           <button className="primary" onClick={() => setModal({ type: "student" })}>+ 添加学生</button>
         </div>
       </Toolbar>
-      {data && <StudentSummaryBar summary={summarizeStudents(students)} />}
+      {exportError && <div className="error-box" role="alert">{exportError}</div>}
+      {data && (
+        <StudentSummaryBar
+          summary={summarizeStudents(baseCohort)}
+          statusFilter={statusFilter}
+          draftCount={draftCount}
+          outdatedCount={outdatedCount}
+          onSelectStatus={(next) => setView((current) => ({ ...current, statusFilter: next }))}
+        />
+      )}
+      {stepMissing != null && (
+        <div className="active-filter" role="status">
+          <span>筛选：未完成步骤 {stepMissing}（共 {students.length} 人）</span>
+          <button type="button" onClick={() => setView((current) => ({ ...current, stepMissing: null }))}>清除步骤筛选 ×</button>
+        </div>
+      )}
+      {batchSelectMode && (
+        <div className="bulk-bar" role="region" aria-label="批量分班操作栏">
+          <span>已选 <b>{selectedInView.length}</b> 名学生（当前列表 {students.length} 人）</span>
+          <div className="bulk-bar-actions">
+            <button type="button" className="sm" disabled={visibleIds.length === 0} onClick={toggleSelectAllVisible}>
+              {allVisibleSelected ? "取消全选" : `全选当前列表${visibleIds.length > 200 ? "（前 200 人）" : ""}`}
+            </button>
+            <button
+              type="button"
+              className="primary sm"
+              disabled={selectedInView.length === 0}
+              onClick={() => setModal({ type: "batch_enrollment", accountIds: selectedInView })}
+            >
+              批量调整班级
+            </button>
+            <button type="button" className="sm" onClick={exitBatchSelect}>完成</button>
+          </div>
+        </div>
+      )}
       {/* The previous rows stay while a refresh loads; say so, since they may be a moment out of date. */}
       <p className="muted list-refreshing" role="status">{(data && status === "loading") || (academic && academicStatus === "loading") ? "正在刷新列表…" : ""}</p>
       <p id={activityHintId} className="sr-only">最近操作：{VALID_ACTIVITY_HINT}</p>
@@ -437,21 +624,55 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
         <ScrollableRegion className="table-wrap student-table-scroll" label="学生进度表，可横向及纵向滚动"
           onScroll={(event) => markHiddenColumns(event.currentTarget)}>
           <table className="data-table">
-            <thead><tr>{header("姓名", "name")}<th>用户名</th>{header("学号", "student_no")}<th>班级</th>
+            <thead><tr>
+              {batchSelectMode && (
+                <th className="select-col">
+                  <input
+                    type="checkbox"
+                    aria-label="全选当前列表学生"
+                    checked={allVisibleSelected}
+                    disabled={visibleIds.length === 0}
+                    onChange={toggleSelectAllVisible}
+                  />
+                </th>
+              )}
+              {header("姓名", "name")}<th>用户名</th>{header("学号", "student_no")}<th>班级</th>
               {header("完成进度", "progress")}{header("报告", "report")}{header("分数", "score")}
               {header("最近操作", "activity", { className: "th-hint", title: VALID_ACTIVITY_HINT, describedBy: activityHintId })}
               {header("最近登录", "login")}<th>操作</th></tr></thead>
             <tbody>
               {students.map((student) => (
                 <tr key={student.id}>
+                  {batchSelectMode && (
+                    <td className="select-col">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择学生：${student.display_name}（${student.username}）`}
+                        checked={selectedIds.includes(student.id)}
+                        onChange={() => toggleSelectRow(student.id)}
+                      />
+                    </td>
+                  )}
                   <td className="student-name-cell" title={student.display_name}><span className="clamp-2">{student.display_name}</span></td>
                   <td className="mono username-cell">{breakableUsername(student.username)}</td>
                   <td className="student-no-cell" title={student.student_no || undefined}>{student.student_no || "—"}</td>
                   <td className="class-memberships">{student.enrollments.length
                     ? student.enrollments.map((item) => { const label = enrollmentLabel(item, semesters); return <span key={item.term_id} title={label}>{label}</span>; })
                     : "未分班"}</td>
-                  <td title={`已完成步骤：${student.verified_completed_steps.join("、") || "无"}`}>
-                    <span className="step-cell"><span className="mini-track verified"><span className="mini-bar" style={{ width: `${student.verified_completed_count / student.verified_total_steps * 100}%` }} /></span>{student.verified_completed_count}/{student.verified_total_steps}</span>
+                  <td title={`已完成步骤：${student.verified_completed_steps.join("、") || "无"}；点击查看 15 步明细`}>
+                    <button
+                      type="button"
+                      className="progress-drill-btn"
+                      aria-label={`查看学习明细：${student.display_name}（${student.username}），已完成 ${student.verified_completed_count}/${student.verified_total_steps} 步`}
+                      onClick={() => setModal({ type: "progress", student })}
+                    >
+                      <span className="step-cell">
+                        <span className="mini-track verified">
+                          <span className="mini-bar" style={{ width: `${student.verified_completed_count / student.verified_total_steps * 100}%` }} />
+                        </span>
+                        {student.verified_completed_count}/{student.verified_total_steps}
+                      </span>
+                    </button>
                   </td>
                   <td><ReportStateCell student={student} onOpen={onOpenReport && (() => onOpenReport(student.id, submitted))} /></td>
                   <td>{student.score ?? "—"}</td>
@@ -468,7 +689,7 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
             icon="👥"
             title={all.length ? "没有匹配的学生" : "暂无学生"}
             hint={all.length
-              ? (needle || semesterId != null || classId != null ? "请清除搜索或学期/班级筛选" : "请更换关键词")
+              ? (hasActiveFilter ? "请清除搜索、状态、步骤或学期/班级筛选" : "请更换关键词")
               : "点右上角“+ 添加学生”或“批量导入学生”"}
           />}
         </ScrollableRegion>
@@ -477,6 +698,36 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
       {modal?.type === "student" && <StudentModal semesters={semesters} refreshNotice={refreshNotice} onClose={() => setModal(null)} onSubmit={(body) => run(api.classroom.createStudent(body))} />}
       {modal?.type === "batch" && <StudentBatchModal semesters={semesters} initialClassId={batchClassId}
         refreshNotice={refreshNotice} onClose={() => setModal(null)} onCreated={() => setRefresh((value) => value + 1)} />}
+      {modal?.type === "progress" && (
+        <StudentProgressModal
+          student={modal.student}
+          semesters={semesters}
+          refreshNotice={refreshNotice}
+          onClose={() => setModal(null)}
+          onOpenReport={onOpenReport ? (accountId) => onOpenReport(accountId, submitted) : undefined}
+        />
+      )}
+      {modal?.type === "batch_enrollment" && (
+        <BatchEnrollmentModal
+          accountIds={modal.accountIds}
+          semesters={semesters}
+          initialSemesterId={semesterId}
+          refreshNotice={refreshNotice}
+          onClose={() => setModal(null)}
+          onSubmit={async (termId, nextClassId) => {
+            const result = await api.classroom.batchEnrollment({ account_ids: modal.accountIds, term_id: termId, class_id: nextClassId });
+            setRefresh((value) => value + 1);
+            const term = semesters.find((item) => item.id === termId);
+            const group = term?.classes.find((item) => item.id === nextClassId);
+            const target = group ? `“${term?.name ?? ""} · ${group.name}”` : `移出“${term?.name ?? "该学期"}”班级`;
+            const note = result.unchanged > 0 ? `（另有 ${result.unchanged} 名无变化）` : "";
+            showToast(nextClassId == null
+              ? `已将 ${result.updated} 名学生${target}${note}`
+              : `已将 ${result.updated} 名学生分到${target}${note}`);
+            exitBatchSelect();
+          }}
+        />
+      )}
       {modal?.type === "enrollment" && (
         <EnrollmentModal
           student={modal.student}
@@ -650,6 +901,70 @@ export function EnrollmentModal({ student, semesters, refreshNotice, onClose, on
         {hasArchived && <p className="field-hint enrollment-rule">已归档的学期或班级只能保留现有分班或移出，不能再分入学生。</p>}
         {error && <div ref={errorRef} className="error-box" role="alert" tabIndex={-1}>{error}</div>}
         <div className="modal-actions"><button type="button" disabled={saving} onClick={onClose}>取消</button><button type="submit" className="primary" disabled={saving || !semester}>{saving ? "保存中…" : "保存"}</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+export function BatchEnrollmentModal({ accountIds, semesters, initialSemesterId, refreshNotice, onClose, onSubmit }: {
+  accountIds: number[];
+  semesters: AcademicSemester[];
+  initialSemesterId?: number | null;
+  refreshNotice?: ReactNode;
+  onClose: () => void;
+  onSubmit: (termId: number, classId: number | null) => Promise<void>;
+}) {
+  const ordered = activeFirst(semesters);
+  const initialTerm = (initialSemesterId && ordered.some((s) => s.id === initialSemesterId) ? initialSemesterId : null)
+    ?? ordered.find((s) => s.is_active)?.id
+    ?? ordered[0]?.id
+    ?? null;
+  const [termId, setTermId] = useState<number | null>(initialTerm);
+  const [classId, setClassId] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorRef = useModalErrorFocus(error);
+  const semester = semesters.find((item) => item.id === termId);
+  const activeClasses = semester && semester.is_active ? semester.classes.filter((group) => group.is_active) : [];
+  const submit = async () => {
+    if (termId == null) return setError("请先到“学期与班级”新建学期");
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(termId, classId);
+      onClose();
+    } catch (cause) {
+      setError(userFacingRequestError(cause, "批量调整分班失败"));
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal title={`批量调整班级（已选 ${accountIds.length} 人）`} onClose={() => { if (!saving) onClose(); }}>
+      <form className="modal-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        {refreshNotice}
+        <p className="field-hint">将所选 {accountIds.length} 名学生在指定学期统一分入目标班级，或移出该学期班级（不影响其他学期的分班和实验记录）。</p>
+        <LabeledControl label="目标学期">{(id) => (
+          <select id={id} disabled={saving} value={termId ?? ""} onChange={(event) => {
+            const nextTerm = event.target.value ? Number(event.target.value) : null;
+            setTermId(nextTerm);
+            setClassId(null);
+          }}>
+            <option value="">请选择学期</option>
+            {ordered.map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? "" : "（已归档）"}</option>)}
+          </select>
+        )}</LabeledControl>
+        <LabeledControl label="目标班级">{(id) => (
+          <select id={id} disabled={saving || !semester} value={classId ?? ""} onChange={(event) => setClassId(event.target.value ? Number(event.target.value) : null)}>
+            <option value="">移出该学期班级（不分班）</option>
+            {activeClasses.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>
+        )}</LabeledControl>
+        {semester && !semester.is_active && <p className="field-hint enrollment-rule">该学期已归档，只能批量移出班级，不能分入学生。</p>}
+        {error && <div ref={errorRef} className="error-box" role="alert" tabIndex={-1}>{error}</div>}
+        <div className="modal-actions">
+          <button type="button" disabled={saving} onClick={onClose}>取消</button>
+          <button type="submit" className="primary" disabled={saving || !semester}>{saving ? "保存中…" : "确认调整"}</button>
+        </div>
       </form>
     </Modal>
   );

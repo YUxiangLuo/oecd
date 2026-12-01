@@ -1,0 +1,99 @@
+/* Compact styles for Steps 11–14 data-perspective tabs & quick preset experiment strip.
+ * Kept isolated from workbench.css to preserve clean modular CSS boundaries. */
+
+.reg-data-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0 12px;
+  border-radius: 7px;
+  background: #eff2f7;
+  border: 1px solid #dce1eb;
+}
+
+.reg-data-tabs button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #3a4050;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.reg-data-tabs button:hover {
+  color: #164b8a;
+}
+
+.reg-data-tabs button[aria-selected="true"] {
+  background: #fff;
+  color: #173f78;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(20, 29, 48, 0.1);
+}
+
+.reg-quick-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f6f8fc;
+  border: 1px solid #dde3ef;
+}
+
+.reg-quick-presets-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #2c3240;
+  margin-right: 2px;
+}
+
+.reg-quick-preset-chip {
+  appearance: none;
+  border: 1px solid #c9d3e4;
+  background: #fff;
+  color: #1a4780;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.reg-quick-preset-chip:hover {
+  background: #eaf2fd;
+  border-color: #2f6db5;
+}
+
+.reg-quick-preset-chip:focus-visible {
+  outline: 2px solid #3f3cd6;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1199px) {
+  .reg-quick-presets {
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+
+  .reg-quick-preset-chip {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+}
+
+@media print {
+  .reg-data-tabs,
+  .reg-quick-presets {
+    display: none;
+  }
+}

@@ -379,6 +379,7 @@
 .country-exposure-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
 .country-exposure-legend i.line { height: 3px; width: 14px; border-radius: 2px; }
 .country-exposure-bar { cursor: default; outline: none; }
+.country-exposure-bar.is-interactive { cursor: pointer; }
 .country-exposure-untaxed { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: start; margin: 10px 0 0; padding-top: 9px; border-top: 1px dashed #dde1ea; }
 .country-exposure-untaxed > b { display: inline-flex; align-items: center; gap: 6px; padding-top: 3px; color: #3a4050; font-size: 12px; white-space: nowrap; }
 .country-exposure-untaxed > b i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
@@ -386,6 +387,15 @@
 .country-exposure-codes > span {
   position: relative; display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid #d5d9e2; border-bottom: 3px solid #6b7487;
   border-radius: 5px; background: #fff; color: #4a5265; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.country-exposure-codes > span.country-exposure-chip--interactive {
+  cursor: pointer; transition: background .12s, border-color .12s, color .12s;
+}
+.country-exposure-codes > span.country-exposure-chip--interactive:hover {
+  border-color: #4b47e0; background: #f3f5ff; color: #2c2a86;
+}
+.country-exposure-codes > span.country-exposure-chip--interactive.is-selected {
+  border-color: #4b47e0; background: #eef1ff; color: #2c2a86; font-weight: 700;
 }
 /* The hover readout wraps a long value instead of running past its 260 px box. */
 .country-exposure .hover-tip > div > b { white-space: normal; }
@@ -782,3 +792,52 @@ dl.teaching-definitions dd { margin: 0; }
 .reg-custom-status:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
 /* One model: the table's frame hugs the narrow table, not the whole row with an empty half. */
 .table-wrap:has(> .reg-custom-table-single) { width: fit-content; max-width: 100%; }
+
+/* ---------- Wave 1 交互增强：Steps 1-5 试试看快捷芯片、分解图固定高亮、小网络断边、Steps 6-9 点击加入对比 ---------- */
+.try-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  min-height: 32px; margin: 6px 0 10px;
+}
+.try-chips-label { font-size: 12px; font-weight: 700; color: #525b70; white-space: nowrap; }
+.try-chip {
+  padding: 4px 10px; min-height: 28px; border: 1px solid #d2d7e8; border-radius: 999px;
+  background: #f7f8fe; color: #35328d; font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: background .12s, border-color .12s;
+}
+.try-chip:hover { border-color: #4b47e0; background: #eef0ff; }
+.try-chip.on, .try-chip[aria-pressed="true"] {
+  border-color: #4b47e0; background: #e8ebff; color: #2b2799;
+  box-shadow: inset 0 0 0 1px #4b47e0;
+}
+.try-chip:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+
+.decomp-seg { cursor: pointer; }
+.decomp-seg:focus-visible { outline: 2px solid #1b1f2b; outline-offset: -2px; z-index: 4; }
+.decomp-seg.pinned { box-shadow: inset 0 0 0 2px #1b1f2b; z-index: 3; }
+.df-term { cursor: pointer; }
+.df-term:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+.df-term.pinned { font-weight: 700; box-shadow: 0 0 0 1px currentColor; }
+
+.net-demo-edge-count {
+  display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+  background: #eef1fa; color: #3c4560; font-size: 12px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.net-demo-reset-btn { padding: 4px 10px; min-height: 28px; font-size: 12px; }
+.net-demo-edge { outline: none; }
+.net-demo-edge:hover line { stroke: #4b47e0; }
+.net-demo-edge.is-cut:hover line { stroke: #c0392b; }
+.net-demo-edge:focus-visible line { stroke: #4b47e0; stroke-width: 4; }
+
+.rank-bar-row--interactive {
+  padding: 2px 4px; margin: -2px -4px; border-radius: 6px; transition: background .12s;
+}
+.rank-bar-row--interactive:hover { background: #f3f5fc; }
+.rank-bar-row--interactive:focus-visible { outline: 2px solid #4b47e0; outline-offset: 1px; background: #f3f5fc; }
+
+.network-detail-actions { display: inline-flex; align-items: center; gap: 6px; }
+.network-compare-btn { padding: 3px 9px; min-height: 26px; font-size: 12px; }
+
+.shock-overview-tabs { margin: 8px 0 10px; }
+
+

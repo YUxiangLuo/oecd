@@ -27,7 +27,11 @@ export function splitSemesters(semesters: readonly AcademicSemester[]) {
   };
 }
 
-export function SemestersTab() {
+export function SemestersTab({
+  onViewStudents,
+}: {
+  onViewStudents?: (semesterId: number, classId: number) => void;
+} = {}) {
   const [refresh, setRefresh] = useState(0);
   const [editor, setEditor] = useState<Editor>(null);
   const [batchClassId, setBatchClassId] = useState<number | null>(null);
@@ -93,6 +97,15 @@ export function SemestersTab() {
               <span className="class-count">{group.student_count} 名学生</span>
             </div>
             <div className="semester-actions">
+              {onViewStudents && (
+                <button
+                  className="sm"
+                  aria-label={`查看学生：${semester.name} · ${group.name}`}
+                  onClick={() => onViewStudents(semester.id, group.id)}
+                >
+                  查看学生
+                </button>
+              )}
               {semester.is_active && group.is_active && <button className="sm"
                 aria-label={`批量导入学生：${semester.name} · ${group.name}`}
                 onClick={() => setBatchClassId(group.id)}>批量导入学生</button>}

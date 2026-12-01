@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { api } from "./api";
 import { IntroOverlay } from "./intro";
+import { SYSTEM_NAME } from "./product-copy";
 import type { Meta, StepsResponse } from "./types";
 
 const user = { username: "student", name: "学生", role: "student" as const };
@@ -23,6 +24,9 @@ test("five display-only scenes expose all content without extra controls or expe
   const shockRequest = spyOn(api, "shockEvents");
   const onDone = mock(() => {});
   const view = open(null, steps, onDone);
+  expect(view.getByRole("heading", { level: 1, name: SYSTEM_NAME })).toBeTruthy();
+  expect(view.getByText("虚拟仿真实验导览")).toBeTruthy();
+  expect(view.getByRole("dialog").querySelector(".intro-brand")?.textContent).toBe(SYSTEM_NAME);
   for (let scene = 1; scene <= 5; scene++) {
     const content = view.getByRole("dialog").querySelector(".intro-scene")!;
     expect(content.querySelectorAll("button, a, input, select, textarea, summary, details, [role=tab], [role=slider], [aria-expanded]")).toHaveLength(0);

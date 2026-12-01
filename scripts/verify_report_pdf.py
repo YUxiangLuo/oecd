@@ -12,14 +12,15 @@ from pathlib import Path
 
 SUMMARY_TITLE = "四项回归结果汇总"
 SUMMARY_COLUMNS = ("步骤", "指标", "当期＋滞后合计（X每高1个百分点）", "95%区间", "方向")
+# Markers unique to the ReportOutro submission-receipt portal (frontend/src/report-outro.tsx).
+OVERLAY_MARKERS = ("报告提交与评阅", "摘要与报告正文使用同一版本")
 
 
 def validate_report_text(text: str) -> None:
     # Raw PDF extraction preserves cell order but wraps text within narrow cells.
     normalized = re.sub(r"\s+", "", text)
-    # The fixed portal can cover every page while the underlying table remains
-    # extractable. Its kicker is clipped after “实验回” on Letter paper.
-    if "GVCSIMULATIONLAB·实验回" in normalized:
+    # The fixed portal can cover every page while the underlying table remains extractable.
+    if any(marker in normalized for marker in OVERLAY_MARKERS):
         raise ValueError("PDF 包含提交回执遮罩，不能作为报告留存")
     if SUMMARY_TITLE not in normalized:
         raise ValueError("PDF 缺少四项回归结果汇总表")

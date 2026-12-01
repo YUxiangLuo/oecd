@@ -3,7 +3,7 @@
  * 顶栏 / 登录页 / 系统介绍共用,尺寸由 size 控制。
  */
 import { useId } from "react";
-import { SYSTEM_NAME, SYSTEM_SHORT_NAME } from "./product-copy";
+import { SYSTEM_NAME } from "./product-copy";
 
 export function LogoMark({ size = 32 }: { size?: number }) {
   const gid = useId();
@@ -32,13 +32,12 @@ export function LogoMark({ size = 32 }: { size?: number }) {
   );
 }
 
-/** Shows the full system name on standard desktop widths and switches to the short name where horizontal space is tight. */
+/** Always shows the full official system name; narrow widths tighten topbar typography instead of abbreviating. */
 export function ResponsiveSystemName({ as = "span", className }: { as?: "h1" | "span"; className?: string }) {
   const Tag = as;
   return (
-    <Tag className={className} title={SYSTEM_NAME} aria-label={SYSTEM_NAME}>
-      <span className="brand-name-full" aria-hidden="true">{SYSTEM_NAME}</span>
-      <span className="brand-name-short" aria-hidden="true">{SYSTEM_SHORT_NAME}</span>
+    <Tag className={className} title={SYSTEM_NAME}>
+      {SYSTEM_NAME}
     </Tag>
   );
 }

@@ -21,7 +21,9 @@ import { TARIFF_IMPOSER, teachingExample, type TeachingExampleSelection } from "
 import { userFacingRequestError } from "./user-facing-error";
 import { countryLabel, GroupChangeChart, sectorLabel } from "./viz";
 import { DivergingBarChart } from "./viz/regression/diverging-bars";
-import { RegressionModelWorkbench, type WorkbenchStepState } from "./regression-workbench";
+import { TeachingIndustryTrendsPanel } from "./viz/regression/industry-trends";
+import { RegressionModelWorkbench, type WorkbenchPresetTrigger, type WorkbenchStepState } from "./regression-workbench";
+import "./regression-step/regression-upgrades.css";
 import { perPointDigits, perPointReading, shownModelLabel } from "./regression-workbench-table";
 import { MaterialCard } from "./material-card";
 import { regressionMaterialLabel } from "./material-label";
@@ -56,7 +58,7 @@ export function RegressionRequestError({ label, error, onRetry }: {
  * course default model on the step's default Y; that run is the headline and the report material. The bars show
  * every Y of the family; a click on another bar previews its reading and saves nothing.
  */
-export function RegressionRunLab({ step, meta, state, getStep, reportCustomResults, reportOutdated = false, quiz }: {
+export function RegressionRunLab({ step, meta, state, getStep, onNavigateStep, reportCustomResults, reportOutdated = false, quiz }: {
   step: Step;
   /** The step's quiz panel: placed after the result, before the optional workbench. */
   quiz?: ReactNode;
@@ -64,6 +66,8 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
   state: StepStateApi<RegressionStepState>;
   /** Read-only: the example the student chose in step 10. */
   getStep?: <T>(step: number) => T | undefined;
+  /** Optional navigation callback (e.g. jump to Step 10 observed OECD ICIO trends). */
+  onNavigateStep?: (step: number) => void;
   /** The model experiments the current report printed (its provenance). */
   reportCustomResults?: ReportedCustomResult[];
   /** The report needs updating: the same signal as the sidebar and step 15 (unsaved edits, or the server says so). */
@@ -73,12 +77,16 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
   // The button names the step's regression ("计算贸易流回归"), as the step title does.
   const runName = step.title.split("：")[0] || "回归";
   if (!outcome) return <div className="error-box">当前回归步骤缺少 regression_outcome 配置。</div>;
+  // Section 1 data perspective: country waves (default) or lazy-loaded simulated industry trends.
+  const [dataTab, setDataTab] = useState<"groups" | "industries">("groups");
   // Another Y's bar was clicked: its reading is shown under the bars (nothing is saved).
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   // The bars are fetched with the first run (or with a restored one), never before.
   const [overviewWanted, setOverviewWanted] = useState(false);
   // The optional workbench is folded until opened; its options and tables load only then.
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [presetTrigger, setPresetTrigger] = useState<WorkbenchPresetTrigger | null>(null);
+  const nextTriggerId = useRef(1);
   const workbenchSummaryRef = useRef<HTMLElement>(null);
   const revealWorkbench = useRef(false);
   useEffect(() => {
@@ -199,6 +207,20 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
   const experimentLine = experiment && optionsQuery.status === "success" && optionsQuery.data
     ? `另记入报告的模型实验：${shownModelLabel(experiment.spec, optionsQuery.data)}${experiment.baseline && experiment.baseline !== defaultKey ? `（Y：${displayBaselineLabel(baselineOptions.find((option) => option.key === experiment.baseline)?.label ?? experiment.baseline)}）` : ""}（选做）。`
     : experiment ? "另记入报告的模型实验：1 个（选做）。" : null;
+  const corePresets = optionsQuery.status === "success" && optionsQuery.data
+    ? optionsQuery.data.presets.filter((preset) => preset.tier === "core")
+    : [];
+  const openWorkbenchWithPreset = (spec: WorkbenchPresetTrigger["spec"]) => {
+    const id = nextTriggerId.current++;
+    setPresetTrigger({ id, spec });
+    if (workbenchOpen) {
+      workbenchSummaryRef.current?.focus({ preventScroll: true });
+      scrollIntoCourseContent(workbenchSummaryRef.current, "auto");
+    } else {
+      revealWorkbench.current = true;
+      setWorkbenchOpen(true);
+    }
+  };
 
   return (
     <div className="reg-workbench">
@@ -232,23 +254,54 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
           const markers = waveMarkers(groups.policy_years);
           return (
             <div className="reg-group-figure">
-              <GroupChangeChart
-                years={groups.years}
-                markers={markers}
-                lines={lines}
-                scale={levelScale}
-                unit={display.unit ?? lesson.unit}
-                title={`加税前后：各组${latinGap}${lesson.shortMetric}的平均变化`}
-              />
-              {result?.decomposition && (
-                <DecompositionList decomposition={result.decomposition} metric={lesson.shortMetric} scale={levelScale}
-                  unit={display.unit ?? lesson.unit} digits={kind === "share" ? 1 : kind === "network" ? 0 : 3} />
+              <div className="reg-data-tabs" role="tablist" aria-label="加税前后数据视角">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataTab === "groups"}
+                  onClick={() => setDataTab("groups")}
+                >
+                  按国家批次看
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataTab === "industries"}
+                  onClick={() => setDataTab("industries")}
+                >
+                  按行业看变化（课程模拟 v13）
+                </button>
+              </div>
+              {dataTab === "groups" ? (
+                <>
+                  <GroupChangeChart
+                    years={groups.years}
+                    markers={markers}
+                    lines={lines}
+                    scale={levelScale}
+                    unit={display.unit ?? lesson.unit}
+                    title={`加税前后：各组${latinGap}${lesson.shortMetric}的平均变化`}
+                  />
+                  {result?.decomposition && (
+                    <DecompositionList decomposition={result.decomposition} metric={lesson.shortMetric} scale={levelScale}
+                      unit={display.unit ?? lesson.unit} digits={kind === "share" ? 1 : kind === "network" ? 0 : 3} />
+                  )}
+                  {/* One note, folded: what the chart mixes in, and the premise it can only partly show. */}
+                  <details className="reg-gap-details">
+                    <summary>这张图怎么读</summary>
+                    <p className="muted reg-gap-caption">{lines.length > 2 ? GROUP_CHART_CAPTION : ""}{parallelTrendsNote(groups.years, groups.policy_year, lines.length)}</p>
+                  </details>
+                </>
+              ) : (
+                <TeachingIndustryTrendsPanel
+                  outcome={outcome}
+                  fetchTeachingIndustries={api.teachingIndustries}
+                  exampleCountry={example.first}
+                  levelScale={levelScale}
+                  unit={display.unit ?? lesson.unit}
+                  onGoStepTen={onNavigateStep ? () => onNavigateStep(10) : undefined}
+                />
               )}
-              {/* One note, folded: what the chart mixes in, and the premise it can only partly show. */}
-              <details className="reg-gap-details">
-                <summary>这张图怎么读</summary>
-                <p className="muted reg-gap-caption">{lines.length > 2 ? GROUP_CHART_CAPTION : ""}{parallelTrendsNote(groups.years, groups.policy_year, lines.length)}</p>
-              </details>
             </div>
           );
         })()}
@@ -319,6 +372,22 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
             {exampleQuery.status === "error" && exampleQuery.error
               ? <RegressionRequestError label="步骤 10 例子换算" error={exampleQuery.error} onRetry={exampleQuery.retry} />
               : exampleQuery.status === "loading" && <div className="reg-request-state muted" role="status" aria-busy="true">正在读取步骤 10 例子，准备换算…</div>}
+            {corePresets.length > 0 && (
+              <div className="reg-quick-presets" role="region" aria-label="快捷模型对比实验">
+                <span className="reg-quick-presets-label">一键对比基础实验：</span>
+                {corePresets.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className="reg-quick-preset-chip"
+                    title={preset.question}
+                    onClick={() => openWorkbenchWithPreset(preset.spec)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -340,6 +409,7 @@ export function RegressionRunLab({ step, meta, state, getStep, reportCustomResul
               state={state as unknown as StepStateApi<WorkbenchStepState>}
               reportCustomResults={reportCustomResults}
               reportOutdated={reportOutdated}
+              presetTrigger={presetTrigger}
             />
           )}
         </details>

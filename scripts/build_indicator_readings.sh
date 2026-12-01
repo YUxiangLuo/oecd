@@ -29,6 +29,7 @@ normalize_pdf() {
     rm -f "$metadata" "$normalized"
     return 1
   fi
+  chmod 0644 "$normalized"
   mv "$normalized" "$input"
   rm -f "$metadata"
 }

@@ -14,6 +14,7 @@ import {
 import type { RegressionOutcome, RegressionResponse } from "../types";
 import { NEGATIVE, POSITIVE, UNCERTAIN } from "../viz/regression/palette";
 import { designValueSentence, exampleEffect, exampleXText, lagSplit, NETWORK_UNIT_NOTE, type RegressionExample } from "./result-text";
+import { TariffDeltaSlider } from "./tariff-delta-slider";
 
 const BADGE_COLORS = { negative: NEGATIVE, positive: POSITIVE, insufficient: UNCERTAIN, suppressed: UNCERTAIN } as const;
 
@@ -139,6 +140,9 @@ export function RegressionResultCard({ outcome, response, examples = [], example
         {kind === "network" && <li className="muted reg-unit-note">{NETWORK_UNIT_NOTE}</li>}
         <li className="reg-caveat"><b>解释限制</b> {lesson.dontClaim}</li>
       </ul>
+      {!suppressed && verdict.coefficient && examples.length > 0 && (
+        <TariffDeltaSlider outcome={outcome} response={response} examples={examples} metricLabel={lesson.shortMetric} />
+      )}
       {verdict.warnings.length > 0 && (!suppressed || !verdict.coefficient) && (
         <ul aria-label="本次计算的限制">{verdict.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
       )}

@@ -1,6 +1,6 @@
 # 基于全球生产网络的国际供应链冲击虚拟仿真系统
 
-基于 OECD ICIO 的 15 步全球价值链教学实验。后端预计算增加值贸易、生产长度、网络指标与教学回归面板；浏览器负责交互，PostgreSQL 按数据 release 保存账号、实验会话和报告。
+基于 OECD ICIO 投入产出表与全球生产网络分析的 15 步虚拟仿真教学实验。后端预计算增加值贸易、生产长度、网络指标与教学回归面板；浏览器负责交互，PostgreSQL 按数据 release 保存账号、实验会话和报告。
 
 - 步骤 1–9 使用 OECD ICIO 2023 版 2016–2020 年数据及派生指标。
 - 步骤 10–14 使用教学关税面板 `step10-tariff-teaching-v13`：美国分两批（2018、2019 年）对货物加税，关税暴露 `X = 固定冲击前销往美国的出口份额 × 税率`。默认模型包含 X、L1.X、汇率变动、GDP 对数、贸易开放度，以及国家×行业和年份固定效应，主结果是当期＋滞后合计关联。每步的报告材料固定为本步默认 Y 的默认模型结果，条形图上的其他 Y 只能预览读数；学生可在选做的“改模型、对比”里点 7 个预设实验（3 个必看：去掉汇率变动、去掉 GDP 对数、去掉贸易开放度；4 个进阶）或自定义 X 滞后、8 项控制及固定效应，与默认模型和课程设定值对比、导出 CSV，每步可把一个模型放入报告附录。v13 的生成规则让去掉汇率变动、GDP 对数、贸易开放度或年份固定效应时，估计点按设计偏离设定值（贸易开放度约 4–9%，其余约 6–22%；去掉一个混杂后区间变宽，部分 Y 的区间仍含设定值），走势图下写明回归把第一批的变化拆成哪几部分；按设计几乎不变的改动（加人口／FDI、加 L2.X、国家×年份固定效应）中，国家×年份固定效应在选项旁写明原因，另两项留给学生对比后自己判断（预设问题只提问、不给答案）。关税、五项宏观控制与 Y 为课程生成，其余三项控制从 ICIO 派生，均有来源说明。模拟 GVC 位置指数等于模拟前向／后向长度之比，没有预设恒定线性系数；同家族核算恒等式逐行成立，美国和 ROW 不进入回归样本。
@@ -15,7 +15,7 @@ PR59 审查修复的实现与验证边界见 [审查记录](docs/review-pr59-202
 | [实验手册 PDF](实验手册.pdf) | 学生操作指南；正文与重新生成方法见 [docs/student-manual](docs/student-manual/README.md) |
 | [docs/indicator-readings](docs/indicator-readings/README.md) | 步骤 2–5 指标说明 PDF 的源文件与构建方法 |
 
-当前部署的数据身份以 `data/processed/dataset.json` 为准，不在文档中固化“当前 release”。本次复核证据见 [2026-10-18 发布验证](benchmarks/release_verification_20261018.json)：绑定实际 release、原始输入、文件 SHA-256、代码及依赖，覆盖逐年输出 QC、回归输入 QC 和 17 个 Y ×（默认 + 7 预设）共 136 次库对照。验证命令如下；`--check` 会拒绝数据、代码或依赖已经变化的旧证据。
+当前部署的数据身份以 `data/processed/dataset.json` 为准，不在文档中固化“当前 release”。本次复核证据见 [2026-12-01 发布验证](benchmarks/release_verification_20261201.json)：绑定实际 release、原始输入、文件 SHA-256、代码及依赖，覆盖逐年输出 QC、回归输入 QC 和 17 个 Y ×（默认 + 7 预设）共 136 次库对照。验证命令如下；`--check` 会拒绝数据、代码或依赖已经变化的旧证据。
 
 ```bash
 uv run gvcsim verify-release --out dogfood-output/release-verification.json
@@ -51,7 +51,7 @@ GVCSIM_FILE_CACHE_MODE=notify uv run gvcsim serve --port 8000   # 多人使用�
 ```
 
 - 原始表放在 `OECD_ICIO/`，产物入口为 `data/processed`；生产环境用 `GVCSIM_RAW_DATA_DIR`、`GVCSIM_DATA_DIR` 指向代码目录外的持久目录。
-- 当前开发教学库 schema 为 `gvcsim-teaching-db-v15`（会话契约 `experiment-session-simple-v4`：步骤 11–14 只保存 `run` 和一个 `experiment`），新增独立于数据 release 的系统统一题库快照，不考虑历史数据库或系统兼容；每次部署使用全新教学库，空库初始化或显式 `classroom-init --reset` 重建。保存接口预算为规范化 UTF-8 JSON 300000 字节，PUT/PATCH 应答只含 `updated_at` 与学习状态，不回传 `session`（见技术手册）。
+- 当前开发教学库 schema 为 `gvcsim-teaching-db-v15`（会话契约 `experiment-session-simple-v4`：步骤 11–14 只保存 `run` 和一个 `experiment`），新增独立于数据 release 的系统统一题库快照，不考虑历史数据库或系统兼容；每次部署使用全新教学库，空库初始化或显式 `classroom-init --reset` 重建。保存接口预算为规范化 UTF-8 JSON 1,000,000 字节，PUT/PATCH 应答只含 `updated_at` 与学习状态，不回传 `session`（见技术手册）。
 - 教师可在“理解题”配置步骤 1–14：每步 1–3 道判断／单选题，单选 2–4 个选项，默认共 24 题。保存仅变更本步版本，无实质变化不变版；“恢复默认”把当前默认题目填进编辑区，点“保存并生效”后才生效。改题不删除实验材料或已提交报告，未提交报告需重新生成。`scripts/seed_full_journey.py` 仅支持服务器当前默认版本与公开题目，使用学生 workspace 核对，不需要教师口令或读取私有答案。
 - `serve` 默认只监听本机回环地址；课堂局域网访问用 `--host 0.0.0.0` 或设置 `GVCSIM_BIND_HOST`。
 - 前端开发：`cd frontend && bun run dev`。Vite 把 `/api` 代理到本机 8000 端口，其他位置用 `GVCSIM_API_PROXY=http://<api主机>:<端口>`。

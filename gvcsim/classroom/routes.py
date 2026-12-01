@@ -6,9 +6,10 @@ import re
 import unicodedata
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import quote
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from gvcsim import concurrency, demo_accounts, evidence, quizzes
@@ -380,6 +381,36 @@ def students(user: dict = Depends(require_teacher)):
     return {"students": db.list_students(user["sub"])}
 
 
+@router.get("/students/export")
+def export_students(
+    term_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, ge=-1),
+    q: str = Query("", max_length=200),
+    status: Literal["all", "not_started", "in_progress", "draft", "pending", "graded", "outdated"] = "all",
+    step_missing: int | None = Query(None, ge=1, le=15),
+    user: dict = Depends(require_teacher),
+):
+    try:
+        content, utf8_filename = db.export_students_csv(
+            user["sub"],
+            term_id=term_id,
+            class_id=class_id,
+            q=q,
+            status=status,
+            step_missing=step_missing,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    day = datetime.now().strftime("%Y%m%d")
+    ascii_filename = f"gvcsim-students-{day}.csv"
+    disposition = f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(utf8_filename, safe='')}"
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
+    )
+
+
 # Full-width punctuation (！＂＃…／ ：；…＠ ［＼…｀ ｛｜｝～｟｠), split out as runs so NFKC still composes the rest.
 _FULLWIDTH_PUNCTUATION = re.compile("([\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff60]+)")
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
@@ -577,6 +608,59 @@ def create_student_batch(req: StudentBatchRequest, user: dict = Depends(require_
         raise HTTPException(status_code=409, detail="部分学号已有账号，本次没有创建任何学生") from error
     except (ValueError, PermissionError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+class BatchEnrollmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_ids: list[int] = Field(min_length=1, max_length=200)
+    term_id: int = Field(gt=0)
+    class_id: int | None = Field(..., gt=0)
+
+    @field_validator("term_id", "class_id", mode="before")
+    @classmethod
+    def reject_bool_id(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("编号须为正整数")
+        return value
+
+    @field_validator("account_ids", mode="before")
+    @classmethod
+    def reject_bool_account_ids(cls, value: Any) -> Any:
+        if isinstance(value, list) and any(isinstance(item, bool) for item in value):
+            raise ValueError("学生 ID 须为正整数")
+        return value
+
+    @field_validator("account_ids")
+    @classmethod
+    def valid_account_ids(cls, value: list[int]) -> list[int]:
+        if any(item <= 0 for item in value):
+            raise ValueError("学生 ID 须为正整数")
+        if len(set(value)) != len(value):
+            raise ValueError("学生名单包含重复账号")
+        return value
+
+
+@router.post("/students/batch-enrollment")
+def batch_student_enrollment(req: BatchEnrollmentRequest, user: dict = Depends(require_teacher)):
+    try:
+        return db.set_students_enrollment_batch(req.account_ids, req.term_id, req.class_id, user["sub"])
+    except PermissionError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except management.ArchivedAcademicGroup as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.get("/students/{account_id}/progress")
+def student_progress(account_id: int, user: dict = Depends(require_teacher)):
+    row = db.get_student_progress(account_id, user["sub"])
+    if row is None:
+        raise HTTPException(status_code=404, detail="学生不存在")
+    return row
 
 
 class StudentUpdateRequest(TextRequest):

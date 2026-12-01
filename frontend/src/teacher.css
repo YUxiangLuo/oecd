@@ -476,6 +476,134 @@
 .quiz-field-error { margin: 4px 0 8px; color: #b3341f; font-size: 12px; }
 .quiz-save-blocked { margin: 8px 0; color: #b3341f; font-size: 12px; }
 
+/* ---------- 教学概览 / 漏斗 / 成绩统计 ---------- */
+.kpi-unit { font-size: 14px; font-weight: 500; color: var(--text-muted); margin-left: 2px; }
+.teacher-content button.link-inline {
+  border: none; background: none; padding: 0; color: #4b47e0; font-size: inherit; font-weight: 600;
+  cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px;
+}
+.teacher-content button.link-inline:hover { color: #2c2a6b; }
+.overview-bottleneck {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 9px 12px; border-radius: 9px; background: #fff8e8;
+  border: 1px solid #eed29a; color: #6b450b; font-size: 12.5px;
+}
+.funnel-val { fill: #3a4050; font-size: 9.5px; font-weight: 600; font-family: "Space Grotesk", sans-serif; }
+.funnel-bar-group.interactive { cursor: pointer; }
+.funnel-bar-group.interactive:hover rect:first-of-type { fill: #e6e8f6; }
+.funnel-bar-group.interactive:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+.funnel-bottleneck-lab { fill: #9c5200; font-weight: 700; }
+.overview-stage-legend { flex-wrap: wrap; gap: 8px 16px; }
+.score-stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px;
+  margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #eef0f5;
+}
+.score-stat-grid dt { font-size: 11px; color: var(--text-muted); }
+.score-stat-grid dd { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: #1b1f2b; font-variant-numeric: tabular-nums; }
+.overview-quick-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef0f5; }
+@media (max-width: 1150px) {
+  .panel-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- 学生列表状态筛选 / 批量分班 / 进度钻取 ---------- */
+.student-summary li.active { background: #edecfd; border-color: #9e98f0; color: #2c2a6b; }
+.student-summary li.active b { color: #2c2a6b; }
+.teacher-content .summary-filter-btn {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; font-weight: 500; cursor: pointer;
+}
+.teacher-content .summary-filter-btn:hover { color: #4b47e0; }
+.teacher-content .progress-drill-btn {
+  padding: 2px 6px; margin: -2px -6px; border: 1px solid transparent; border-radius: 7px; background: none;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.teacher-content .progress-drill-btn:hover { background: #f3f2fe; border-color: #d6d3f8; color: #2c2a6b; }
+.bulk-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 9px 14px; border-radius: 10px; background: #edecfd;
+  border: 1px solid #c9c3f5; color: #2c2a6b; font-size: 12.5px;
+}
+.bulk-bar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.student-table-scroll .select-col { width: 34px; text-align: center; padding-left: 8px; padding-right: 4px; }
+.student-table-scroll .select-col input[type="checkbox"] { width: 15px; height: 15px; accent-color: #4b47e0; cursor: pointer; }
+
+/* ---------- 学生 15 步学习明细弹窗 ---------- */
+.progress-modal { display: flex; flex-direction: column; gap: 12px; }
+.progress-modal-meta {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 10px; background: #f7f8fc; border: 1px solid #e7e9f0; font-size: 12.5px;
+}
+.progress-modal-identity { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #3a4050; }
+.progress-modal-report { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.progress-modal-score { font-weight: 700; color: #1b1f2b; font-variant-numeric: tabular-nums; }
+.progress-modal-kpis {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none;
+}
+.progress-modal-kpis li {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+  background: #fff; border: 1px solid #e7e9f0; font-size: 12px; color: #5a6070;
+}
+.progress-modal-kpis li b { color: #1b1f2b; font-size: 13px; font-variant-numeric: tabular-nums; }
+.progress-modal-table { max-height: min(300px, 38vh); overflow: auto; }
+.progress-modal-table .data-table { width: 100%; }
+.progress-modal-table .data-table thead th { position: sticky; top: 0; z-index: 2; background: #fafbfd; }
+.progress-modal-table .data-table th,
+.progress-modal-table .data-table td { text-align: left; vertical-align: top; }
+.progress-modal-table .data-table td.progress-step-col { display: flex; align-items: flex-start; gap: 8px; min-width: 170px; white-space: normal; }
+.progress-step-col > div { min-width: 0; overflow-wrap: anywhere; }
+.progress-step-num {
+  flex: none; width: 22px; height: 22px; border-radius: 6px; background: #eef0f5; color: #3a4050;
+  font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+  font-family: "Space Grotesk", sans-serif;
+}
+.progress-step-col b { display: block; font-size: 12.5px; color: #1b1f2b; }
+.progress-modal-table .data-table td.progress-detail-col { white-space: normal; overflow-wrap: anywhere; min-width: 220px; font-size: 12px; line-height: 1.5; }
+.progress-summary-line { color: #3a4050; }
+.progress-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.progress-tag { padding: 1px 6px; border-radius: 5px; background: #f0f1f6; color: #4c5568; font-size: 11px; }
+.progress-model-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; color: #3a4050; }
+.progress-model-note span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.progress-missing-list { margin: 4px 0 0; padding-left: 16px; color: #8a5a00; font-size: 11.5px; }
+.progress-reflection h4 { margin: 0 0 8px; font-size: 13px; color: #3a4050; }
+.progress-reflection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.progress-reflection-card { padding: 9px 11px; border-radius: 9px; border: 1px solid #e7e9f0; background: #fafbfc; }
+.progress-reflection-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; }
+.progress-reflection-preview { margin: 0; font-size: 11.5px; line-height: 1.55; color: #3a4050; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.5em; overflow: auto; }
+
+/* ---------- 报告评阅：分项评分滑块 + 快捷评语 ---------- */
+.grade-chips { margin: 8px 0 4px; border: 1px solid #e2e4ec; border-radius: 9px; background: #fafbfc; }
+.grade-chips summary { padding: 7px 10px; cursor: pointer; font-size: 12px; font-weight: 600; color: #3a4050; }
+.grade-chips-list { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 9px 9px; }
+.teacher-content button.grade-chip-btn {
+  padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; background: #fff; color: #3a4050;
+}
+.teacher-content button.grade-chip-btn:hover { background: #edecfd; border-color: #9e98f0; color: #2c2a6b; }
+.rubric-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.rubric-val { font-size: 11px; font-weight: 700; color: #4b47e0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rubric-control { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.rubric-control input[type="range"] { width: 100%; margin: 0; accent-color: #4b47e0; cursor: pointer; }
+.rubric-tiers { display: flex; gap: 4px; flex-wrap: wrap; }
+.teacher-content button.rubric-tier-btn {
+  padding: 2px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 600; background: #fff; color: #5a6070;
+}
+.teacher-content button.rubric-tier-btn.active { background: #4b47e0; border-color: #4b47e0; color: #fff; }
+.rubric-foot {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px;
+  border-top: 1px solid #e7e9f0; font-size: 11.5px; color: #3a4050;
+}
+.rubric-foot-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.grade-shortcut-hint { font-size: 11px; line-height: 1.4; }
+
+/* ---------- 理解题阶段分组与统计 ---------- */
+.quiz-summary-bar { margin: 0 0 10px; font-size: 12.5px; }
+.quiz-summary-bar b { color: #1b1f2b; }
+.quiz-step-groups { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.quiz-stage-group { display: flex; align-items: flex-start; gap: 10px; }
+.quiz-stage-label {
+  flex: none; min-width: 88px; padding-top: 6px; font-size: 11.5px; font-weight: 700; color: #5a6070;
+}
+.quiz-stage-group .toolbar { margin-bottom: 0; gap: 6px; }
+
 /* Printing a report under review: the report full width, the student named once; navigation and the grading
    panel are the workspace, not the report. (The report body's own print rules are in styles.css.) */
 /* On screen the grading panel holds the review; the summary is for paper. */

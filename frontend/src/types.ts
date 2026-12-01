@@ -963,7 +963,9 @@ export interface StudentRow {
   /** Handed in, then the record changed (the teacher holds the submitted version). */
   report_outdated: boolean;
   score: number | null;
+  generated_at?: string | null;
   submitted_at: string | null;
+  graded_at?: string | null;
   /** Server-verified completion; never inferred from max_step. */
   verified_completed_count: number;
   verified_total_steps: number;
@@ -971,6 +973,97 @@ export interface StudentRow {
   completion_missing: number[];
   last_valid_activity: string | null;
   enrollments: ClassEnrollment[];
+}
+
+export type StudentStatusFilter = "all" | "not_started" | "in_progress" | "draft" | "pending" | "graded" | "outdated";
+
+export interface StudentExportParams {
+  term_id?: number | null;
+  class_id?: number | null;
+  q?: string;
+  status?: StudentStatusFilter;
+  step_missing?: number | null;
+}
+
+export interface StudentCustomModelSummary {
+  name: string;
+  baseline: string;
+  baseline_label: string;
+  specification: string;
+}
+
+export interface StudentProgressStep {
+  step: number;
+  stage: number;
+  stage_name: string;
+  title: string;
+  complete: boolean;
+  /** Null on step 15 (step 15 has no quiz; complete tracks report submission). */
+  quiz_passed: boolean | null;
+  quiz_missing: string[];
+  material_ready: boolean;
+  material_missing: string[];
+  material_summary: string | null;
+  countries: string[];
+  country_labels: string[];
+  custom_model: StudentCustomModelSummary | null;
+}
+
+export interface StudentReflectionItem {
+  key: "research_question" | "evidence_interpretation" | "limitations";
+  label: string;
+  length: number;
+  min_length: number;
+  max_length: number;
+  ready: boolean;
+  preview: string;
+}
+
+export interface StudentProgressDetail {
+  student: {
+    id: number;
+    username: string;
+    display_name: string;
+    student_no: string;
+    demo_seed: boolean;
+    last_login_at: string | null;
+    created_at: string;
+    last_valid_activity: string | null;
+    enrollments: ClassEnrollment[];
+  };
+  quiz_revision: number;
+  summary: {
+    verified_completed_count: number;
+    verified_total_steps: number;
+    quiz_passed_count: number;
+    quiz_total_steps: number;
+    material_ready_count: number;
+    material_total_steps: number;
+    analysis_ready_count: number;
+    analysis_total_fields: number;
+    report_ready: boolean;
+  };
+  report: {
+    state: "draft" | "pending" | "graded" | null;
+    report_outdated: boolean;
+    score: number | null;
+    feedback: string;
+    graded_by: string | null;
+    grader_name: string | null;
+    generated_at: string | null;
+    submitted_at: string | null;
+    graded_at: string | null;
+  };
+  reflection: StudentReflectionItem[];
+  steps: StudentProgressStep[];
+}
+
+export interface BatchEnrollmentResponse {
+  term_id: number;
+  class_id: number | null;
+  requested: number;
+  updated: number;
+  unchanged: number;
 }
 
 export interface TeacherReport extends ClassroomReport {
@@ -1069,3 +1162,10 @@ export interface ReportedCustomResult {
   baseline: string;
   spec: ModelSpec;
 }
+
+export type {
+  ObservedIndustryMetric,
+  ObservedIndustryTrendsResponse,
+  ObservedPostWindow,
+  TeachingIndustriesResponse,
+} from "./viz/regression/industry-trends";

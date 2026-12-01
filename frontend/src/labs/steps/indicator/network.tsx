@@ -29,9 +29,9 @@ export function NetworkIndicatorStep({ meta, step: _step, state }: { meta: Meta;
   return (
     <div>
       <IndicatorMethodIntro topic="network">
-        <details className="method-demo">
+        <details className="method-demo" open>
           <summary>可选：用小型网络演示度、介数与接近中心性的计算</summary>
-          <p className="muted">切换度、介数、接近中心性，点选节点可查看各指标的逐步计算过程。此处每条连接按等长处理，仅用于直观理解。</p>
+          <p className="muted">切换度、介数、接近中心性，点选节点可查看各指标的逐步计算过程；点选任意连线可断开或恢复该条边，实时观察枢纽节点的中心性变化。此处每条连接按等长处理，仅用于直观理解。</p>
           <NetworkCentralityDemo />
           <section className="network-demo-bridge" aria-labelledby="network-demo-bridge-title">
             <h3 id="network-demo-bridge-title">从小网络示意到当前数据网络</h3>

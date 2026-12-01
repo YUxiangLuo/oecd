@@ -8,6 +8,7 @@ import {
 import { AccountPasswordModal } from "./account-password";
 import {
   CourseSidebar,
+  CourseStageStepper,
   StepFooter,
   StepHeader,
   StudentTopbar,
@@ -17,12 +18,16 @@ import { StepErrorBoundary } from "./error-boundary";
 import { LabRouter } from "./lab-router";
 import { QuizPanel, type QuizDraftStore } from "./step-quiz";
 import {
-  focusStepPrimaryAction,
+  focusStepMaterial,
+  focusStepQuiz,
+  focusStepSelector,
   materialStatusForStep,
+  REPORT_REFLECTION_ANCHOR_ID,
+  REPORT_SUBMIT_ANCHOR_ID,
   reportMaterialStatus,
   stepPrimaryActionLabel,
-  STEP_MATERIAL_ACTION_ID,
   STEP_PRIMARY_ACTION_ID,
+  STEP_QUIZ_ACTION_ID,
   StepTaskCard,
 } from "./step-task-card";
 import { SyncProblemBanner, SyncProblemContext, type SyncProblem } from "./sync-problem";
@@ -267,7 +272,12 @@ export function StudentWorkspace({
   const materialStatus = step.lab === "rep"
     ? reportMaterialStatus(session.reportGate, materialSaving, materialSaveFailed)
     : materialStatusForStep(step.n, session.materialGate, materialSaving, materialSaveFailed);
-  const quiz = (
+  const navigateWithFocus = (n: number) => {
+    // Move keyboard focus to the newly opened step's main region.
+    onNavigateStep(n);
+    window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
+  };
+  const quizPanel = (
     <QuizPanel
       key={`quiz:${step.n}`}
       draftStore={quizDrafts}
@@ -275,17 +285,19 @@ export function StudentWorkspace({
       state={stepState}
       onRefresh={session.refreshLearning}
       materialStatus={materialStatus}
-      onRecordMaterials={step.n >= 2 && step.n <= 4
-        ? () => { focusStepPrimaryAction(contentRef.current, STEP_MATERIAL_ACTION_ID); }
+      onRecordMaterials={step.n >= 1 && step.n <= 14
+        ? () => { focusStepMaterial(contentRef.current, step); }
         : undefined}
       next={nextStep}
-      onNavigate={(n) => {
-        // Like the footer: the button leaves with the old step, so focus starts at the new step's top.
-        onNavigateStep(n);
-        window.requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
-      }}
+      onNavigate={navigateWithFocus}
     />
   );
+  const quiz = step.quiz
+    ? <div id={STEP_QUIZ_ACTION_ID} tabIndex={-1} className="step-quiz-anchor">{quizPanel}</div>
+    : quizPanel;
+  const earlierMissingCount = step.lab === "rep"
+    ? (session.reportGate?.filter((item) => item.step < 15).length ?? 0)
+    : 0;
   const currentComparison = session.getStep<{ compared?: string[] }>(step.n)?.compared ?? [];
   // Steps 3–9 record their country (steps 3–5) or comparison (steps 6–9) as soon as they open, so a step
   // visited for the first time starts from the country used in the latest earlier step instead of the default
@@ -375,6 +387,15 @@ export function StudentWorkspace({
                 aria-labelledby="current-step-heading"
               >
                 <div className="content-inner">
+                  <CourseStageStepper
+                    stepsData={stepsData}
+                    current={current}
+                    completedSteps={presentationCompletedSteps}
+                    materialGate={session.materialGate}
+                    currentMaterialStatus={materialStatus}
+                    reportCurrent={session.reportCurrent}
+                    onNavigate={navigateWithFocus}
+                  />
                   <StepTaskCard
                     step={step}
                     complete={presentationCompletedSteps.has(step.n)}
@@ -382,6 +403,19 @@ export function StudentWorkspace({
                     reportExists={session.report != null}
                     reportState={session.report?.state}
                     reportCurrent={session.reportCurrent}
+                    earlierMissingCount={earlierMissingCount}
+                    nextStep={nextStep}
+                    onFocusMaterial={() => { focusStepMaterial(contentRef.current, step); }}
+                    onFocusQuiz={() => { focusStepQuiz(contentRef.current); }}
+                    onNavigateNext={navigateWithFocus}
+                    onFocusReportSection={(target) => {
+                      focusStepSelector(
+                        contentRef.current,
+                        target === "analysis"
+                          ? [`#${REPORT_REFLECTION_ANCHOR_ID}`, ".report-reflection"]
+                          : [`#${REPORT_SUBMIT_ANCHOR_ID}`, ".report-submit-panel"],
+                      );
+                    }}
                   />
                   <div
                     id={STEP_PRIMARY_ACTION_ID}

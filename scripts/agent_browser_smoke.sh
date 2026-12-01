@@ -102,6 +102,23 @@ require_table() {
   }
 }
 
+# Steps 2–5 embed local reading PDFs via <object type="application/pdf">; Chrome hands those
+# off to its PDF viewer OOPIF, which prevents agent-browser 0.45+'s `wait --load networkidle`
+# from settling even after every API/PDF request finishes 200 OK. Wait on explicit DOM & async
+# data readiness for Steps 2–5 while keeping `wait --load networkidle` on all other steps.
+wait_step_ready() {
+  local step="$1"
+  "${ab[@]}" wait '.step-header-mid h2'
+  if (( step >= 2 && step <= 5 )); then
+    "${ab[@]}" wait --load load
+    local ready_fn
+    ready_fn="(() => { const h = document.querySelector('#current-step-heading'); const t = document.getElementById('step-task-title-${step}'); if (!h?.textContent?.trim() || !t) return false; if (document.querySelector('main [aria-busy=\"true\"]')) return false; if (Array.from(document.querySelectorAll('main [role=\"status\"]')).some((el) => /加载中|正在加载|正在读取/.test(el.textContent || ''))) return false; if (!document.querySelector('main .material-card')) return false; if (${step} === 5) return Boolean(document.querySelector('main .net-demo-svg .net-demo-node') && document.querySelector('main table.indicator-data-table tbody tr, main .async-empty')); return Boolean(document.querySelector('main .decomp-table tbody tr, main .decomp-unavailable')); })()"
+    "${ab[@]}" wait --fn "$ready_fn"
+  else
+    "${ab[@]}" wait --load networkidle
+  fi
+}
+
 cleanup() {
   "${ab[@]}" close >/dev/null 2>&1 || true
   [[ -z "$temporary_a11y_report" ]] || rm -f "$temporary_a11y_report"
@@ -120,10 +137,9 @@ agent-browser doctor >/dev/null
 # 报告流程由人工/夜间真实数据审查执行，smoke 负责捕获白屏、路由和请求错误。
 for step in $(seq 1 15); do
   "${ab[@]}" open "$GVCSIM_BASE_URL/?step=$step"
-  "${ab[@]}" wait '.step-header-mid h2'
   # 步骤标题属于同步外壳；指标表、冲击面板等会在后续 API 成功后才挂载。
-  # 必须等网络安静并再跨过两帧渲染，布局断言才覆盖最终异步内容，而非空壳窗口期。
-  "${ab[@]}" wait --load networkidle
+  # 必须等数据加载完成并再跨过两帧渲染，布局断言才覆盖最终异步内容，而非空壳窗口期。
+  wait_step_ready "$step"
   "${ab[@]}" eval '(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))()' >/dev/null
   # 100vh 固定布局下文档级永远不应出现滚动（幻影滚动会卷走顶栏与侧栏）。
   # sr-only 缺坐标、超高未裁剪元素都曾在这里突破布局，逐步断言防回归。
@@ -156,8 +172,8 @@ for table_tab in "账户项" "中间投入 Z" "最终需求 Y"; do
 done
 
 "${ab[@]}" open "$GVCSIM_BASE_URL/?step=5"
-"${ab[@]}" wait --load networkidle
-# 小网络演示默认折叠，先展开
+wait_step_ready 5
+# 确保小网络演示处于展开状态
 "${ab[@]}" eval '(() => { const d=document.querySelector("details.method-demo"); if (d) d.open = true; return true; })()' >/dev/null
 "${ab[@]}" eval 'Array.from(document.querySelectorAll("main button")).find(b=>/接近中心性的算法/.test(b.getAttribute("aria-label")||""))?.click()' >/dev/null
 sleep 1

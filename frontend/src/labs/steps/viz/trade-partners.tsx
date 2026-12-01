@@ -65,7 +65,14 @@ function FlowArrow({ x1, y1, x2, y2, width, color }: { x1: number; y1: number; x
   />;
 }
 
-function EgoNetwork({ country, partners, colorIndex, scaleMax }: { country: string; partners: NetworkPartner[]; colorIndex: number; scaleMax: number }) {
+function EgoNetwork({ country, partners, colorIndex, scaleMax, comparedCountries = [], onToggleCountry }: {
+  country: string;
+  partners: NetworkPartner[];
+  colorIndex: number;
+  scaleMax: number;
+  comparedCountries?: readonly string[];
+  onToggleCountry?: (country: string) => void;
+}) {
   const { wrapRef, Tip, show, showFor, hide } = useHoverTip();
   // One Tab stop for the whole diagram (roving tabindex): the arrow keys move between partners.
   const [activeIndex, setActiveIndex] = useState(0);
@@ -73,15 +80,24 @@ function EgoNetwork({ country, partners, colorIndex, scaleMax }: { country: stri
   const top = [...partners].slice(0, TOP_PARTNERS).sort((a, b) => (REGION_OF[a.c] ?? 5) - (REGION_OF[b.c] ?? 5) || b.total - a.total);
   const W = 420, H = 320, cx = W / 2, cy = H / 2, R = 118;
   const width = (value: number) => 1 + (value / (scaleMax || 1)) * 9;
-  const linesFor = (partner: NetworkPartner): TipLine[] => [
-    ["", `${countryLabel(country)} ↔ ${countryLabel(partner.c)} · ${REGIONS[REGION_OF[partner.c] ?? 5]}`],
-    [`${countryLabel(country)} 卖给它（流出）`, amount(partner.outflow), CAT[0]],
-    [`${countryLabel(country)} 从它买入（流入）`, amount(partner.inflow), CAT[1]],
-    ["双向合计", amount(partner.total)],
-  ];
+  const linesFor = (partner: NetworkPartner): TipLine[] => {
+    const compared = comparedCountries.includes(partner.c);
+    return [
+      ["", `${countryLabel(country)} ↔ ${countryLabel(partner.c)} · ${REGIONS[REGION_OF[partner.c] ?? 5]}`],
+      [`${countryLabel(country)} 卖给它（流出）`, amount(partner.outflow), CAT[0]],
+      [`${countryLabel(country)} 从它买入（流入）`, amount(partner.inflow), CAT[1]],
+      ["双向合计", amount(partner.total)],
+      ...(onToggleCountry ? [["操作", compared ? "点击移出本步对比" : "点击加入本步对比"] as TipLine] : []),
+    ];
+  };
   if (!top.length) return <p role="status">{countryLabel(country)} 在该年没有贸易伙伴数据。</p>;
   const current = Math.min(activeIndex, top.length - 1);
   const onKeyDown = (event: KeyboardEvent<SVGGElement>, index: number) => {
+    if ((event.key === "Enter" || event.key === " ") && onToggleCountry) {
+      event.preventDefault();
+      onToggleCountry(top[index].c);
+      return;
+    }
     let next: number | undefined;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % top.length;
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + top.length) % top.length;
@@ -95,7 +111,7 @@ function EgoNetwork({ country, partners, colorIndex, scaleMax }: { country: stri
   return (
     <div ref={wrapRef} className="hover-wrap">
       {/* The key is page text: as one SVG line it ran past the diagram's right edge. */}
-      <p className="ego-network-key">线宽 = 各方向流量；蓝箭头 = {countryLabel(country)} 卖出，绿箭头 = {countryLabel(country)} 买入；伙伴按地理区域分组</p>
+      <p className="ego-network-key">线宽 = 各方向流量；蓝箭头 = {countryLabel(country)} 卖出，绿箭头 = {countryLabel(country)} 买入；伙伴按地理区域分组{onToggleCountry ? "；点击伙伴圆圈可加入或移出对比" : ""}</p>
       {/* Capped so a stacked (full-width) panel does not blow the 11-unit node labels up to page-heading size. */}
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${countryLabel(country)}与前 ${top.length} 个贸易伙伴的关系图；线宽表示各方向流量，箭头指向买方`} style={{ width: "100%", maxWidth: 560, margin: "0 auto", display: "block" }}>
         {top.map((partner, index) => {
@@ -108,20 +124,23 @@ function EgoNetwork({ country, partners, colorIndex, scaleMax }: { country: stri
           const trim = 24;
           const sx = cx + Math.cos(angle) * trim, sy = cy + Math.sin(angle) * trim;
           const ex = x - Math.cos(angle) * trim, ey = y - Math.sin(angle) * trim;
+          const compared = comparedCountries.includes(partner.c);
           return (
             <g key={partner.c} data-partner={partner.c}
+              data-compared={compared ? "true" : undefined}
               ref={(node) => { nodeRefs.current[index] = node; }}
               role="graphics-symbol" tabIndex={index === current ? 0 : -1}
-              aria-label={`${countryLabel(country)}的伙伴 ${index + 1}/${top.length}：${countryLabel(partner.c)}（${REGIONS[REGION_OF[partner.c] ?? 5]}）：流出 ${amount(partner.outflow)}，流入 ${amount(partner.inflow)}；方向键切换伙伴`}
+              aria-label={`${countryLabel(country)}的伙伴 ${index + 1}/${top.length}：${countryLabel(partner.c)}（${REGIONS[REGION_OF[partner.c] ?? 5]}）：流出 ${amount(partner.outflow)}，流入 ${amount(partner.inflow)}${onToggleCountry ? (compared ? "，已在对比中，按回车可移出" : "，按回车可加入对比") : ""}；方向键切换伙伴`}
+              onClick={onToggleCountry ? () => onToggleCountry(partner.c) : undefined}
               onMouseMove={(event) => show(event, linesFor(partner))}
               onMouseLeave={hide}
               onKeyDown={(event) => onKeyDown(event, index)}
               onFocus={(event) => { setActiveIndex(index); showFor(event.currentTarget, linesFor(partner)); }}
               onBlur={hide}
-              style={{ cursor: "pointer" }}>
+              style={{ cursor: onToggleCountry ? "pointer" : "default" }}>
               {partner.outflow > 0 && <FlowArrow x1={sx + nx} y1={sy + ny} x2={ex + nx} y2={ey + ny} color={CAT[0]} width={outWidth} />}
               {partner.inflow > 0 && <FlowArrow x1={ex - nx} y1={ey - ny} x2={sx - nx} y2={sy - ny} color={CAT[1]} width={inWidth} />}
-              <circle cx={x} cy={y} r={17} fill="#fff" stroke={REGION_COLORS[REGION_OF[partner.c] ?? 5]} strokeWidth={2} />
+              <circle cx={x} cy={y} r={17} fill={compared ? "#eef3ff" : "#fff"} stroke={REGION_COLORS[REGION_OF[partner.c] ?? 5]} strokeWidth={compared ? 3 : 2} />
               <text x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#1b1f2b">{partner.c}</text>
             </g>
           );
@@ -183,11 +202,13 @@ function RegionMatrix({ matrix, year }: { matrix: number[][]; year: number }) {
   );
 }
 
-export function TradePartners({ meta, countries, year, onYear }: {
+export function TradePartners({ meta, countries, year, onYear, onToggleCountry }: {
   meta: Meta;
   countries: string[];
   year: number;
   onYear: (year: number) => void;
+  /** Optional click/keyboard toggle to add or remove a partner from the step's compared countries. */
+  onToggleCountry?: (country: string) => void;
 }) {
   const years = [...meta.years].sort((a, b) => a - b);
   const query = useAsync(
@@ -235,7 +256,15 @@ export function TradePartners({ meta, countries, year, onYear }: {
             <section key={country} className="comparison-facet">
               <h4>{countryLabel(country)} · {current.year} · 主要贸易伙伴</h4>
               {/* Keyed by year: a readout left open must not show last year's flows. */}
-              <EgoNetwork key={current.year} country={country} partners={partners} colorIndex={index} scaleMax={scaleMax} />
+              <EgoNetwork
+                key={current.year}
+                country={country}
+                partners={partners}
+                colorIndex={index}
+                scaleMax={scaleMax}
+                comparedCountries={countries}
+                onToggleCountry={onToggleCountry}
+              />
               <Butterfly
                 key={`${current.year}:${limit}`}
                 title={`${countryLabel(country)} 伙伴榜`}

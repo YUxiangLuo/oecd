@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LoginPage, LOGIN_DATA_LABEL, LOGIN_FLOW } from "./login";
+import { SYSTEM_NAME } from "./product-copy";
 
 describe("login course map", () => {
   test("shows all five current course stages", () => {
@@ -11,6 +12,8 @@ describe("login course map", () => {
   test("does not claim an unverified source or coverage before login", () => {
     expect(LOGIN_DATA_LABEL).toBe("登录后可查看数据来源与年份");
     const html = renderToStaticMarkup(createElement(LoginPage, { onLogin: () => {} }));
+    expect(html).toContain(SYSTEM_NAME);
+    expect(html).toContain("国际经济学 · 虚拟仿真实验课程");
     expect(html).toContain("全球价值链结构分析");
     expect(html).not.toContain("真实指标");
     expect(html).not.toContain("76 个具名经济体");

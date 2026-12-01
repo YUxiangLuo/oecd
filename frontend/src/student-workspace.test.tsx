@@ -12,6 +12,7 @@ import {
 } from "./student-workspace";
 import { cleanup, render, renderHook, screen } from "@testing-library/react";
 import { ToastHost } from "./toast";
+import type { Step, StepsResponse } from "./types";
 
 describe("step link notice", () => {
   test("says which step opened instead, as a status the student can dismiss", () => {
@@ -153,4 +154,103 @@ test("edits put back after a re-login are confirmed once with a toast", async ()
   renderHook(() => useRestoredEditsToast(1));
   expect(toasts()).toBe(before);
   cleanup();
+});
+
+test("QuizPanel receives 去补齐材料 on steps 6–9 and 11–14, and StepTaskCard renders live flow actions", async () => {
+  const { fireEvent } = await import("@testing-library/react");
+  const { StudentWorkspace } = await import("./student-workspace");
+
+  const navigated: number[] = [];
+  const step6: Step = {
+    n: 6, stage: 3, lab: "viz", topic: "trade", status: "done",
+    title: "贸易流可视化", goal: "比较国家出口构成。", tasks: ["看构成", "记材料", "答理解题"],
+    concept: "", tip: "", deps: [], handoff: { input: "", action: "", output: "" },
+    quiz: {
+      version: "v1",
+      questions: [{ id: "q1", kind: "true_false", prompt: "测试题？", options: [{ id: "t", label: "对" }, { id: "f", label: "错" }] }],
+    },
+  };
+  const step7: Step = { ...step6, n: 7, title: "生产可视化", quiz: undefined };
+  const stepsData: StepsResponse = {
+    stages: { "1": "数据接入", "2": "指标计算", "3": "图表比较", "4": "关税回归", "5": "实验报告" },
+    steps: [
+      { ...step7, n: 1, stage: 1, lab: "db", title: "数据浏览" },
+      { ...step7, n: 2, stage: 2, lab: "ind", title: "贸易流" },
+      step6,
+      step7,
+      { ...step7, n: 10, stage: 4, lab: "shock", title: "关税暴露" },
+      { ...step7, n: 15, stage: 5, lab: "rep", title: "生成报告" },
+    ],
+  };
+  const contentRef = { current: null as HTMLElement | null };
+  const dummyRef = { current: null };
+  const session = {
+    status: "ready" as const,
+    completion: { steps: [], completed: [1], completed_count: 1, total: 6 },
+    materialGate: [{ step: 6, title: "贸易流可视化", missing: ["未记录图表"] }],
+    reportGate: null,
+    report: null,
+    reportCurrent: null,
+    reportOperation: null,
+    syncError: null,
+    saveError: null,
+    syncConflict: false,
+    syncing: false,
+    unsynced: false,
+    autoRetry: false,
+    localViewWarning: null,
+    restoredEdits: 0,
+    hasMaterialChanges: () => false,
+    getStep: () => undefined,
+    getConfirmedStep: () => undefined,
+    refreshLearning: async () => {},
+    syncNow: async () => {},
+    resolveSyncConflict: async () => {},
+  };
+  const stepState = {
+    step: 6, data: {}, complete: false, dirty: false, syncing: false, syncError: null, syncConflict: false,
+    save: () => {}, syncNow: () => {},
+  };
+
+  const view = render(
+    <StudentWorkspace
+      user={{ username: "s1", name: "学生", role: "student", account_id: 1 }}
+      meta={null}
+      stepsData={stepsData}
+      current={6}
+      session={session as never}
+      stepState={stepState as never}
+      completedSteps={new Set([1])}
+      showIntro={false}
+      showPasswordChange={false}
+      contentRef={contentRef}
+      introTriggerRef={dummyRef}
+      onNavigateStep={(n) => { navigated.push(n); }}
+      onShowIntro={() => {}}
+      onCloseIntro={() => {}}
+      onRequestPasswordChange={() => {}}
+      onClosePasswordChange={() => {}}
+      onPasswordChanged={() => {}}
+      onLogout={() => {}}
+    />,
+  );
+  try {
+    // 5-stage horizontal guidance bar lives in-flow inside .content-inner right above .step-task-card.
+    const contentInner = view.container.querySelector(".content-inner")!;
+    expect(contentInner.firstElementChild?.className).toContain("course-stage-stepper");
+    expect(contentInner.children[1]?.className).toContain("step-task-card");
+
+    // Step 6's dynamic task card shows the live flow bar & chart-record button.
+    expect(screen.getByRole("button", { name: "去记录图表材料" })).toBeTruthy();
+
+    // QuizPanel on Step 6 now exposes "去补齐材料" (previously restricted to steps 2–4) inside #step-quiz-action.
+    expect(view.container.querySelector("#step-quiz-action .quiz-box")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "去补齐材料" })).toBeTruthy();
+
+    // Clicking stage 4 in the horizontal stepper jumps directly to step 10.
+    fireEvent.click(screen.getByRole("button", { name: /阶段四：关税回归/ }));
+    expect(navigated).toEqual([10]);
+  } finally {
+    cleanup();
+  }
 });

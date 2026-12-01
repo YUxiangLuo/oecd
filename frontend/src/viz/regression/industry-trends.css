@@ -1,0 +1,373 @@
+/* Styles for Observed OECD ICIO & Simulated Teaching Industry Trends (Steps 10 & 11–14).
+ * Designed for ≥1200px primary and 1000–1200px compact desktop viewports with zero horizontal overflow
+ * and WCAG AA ≥4.5:1 text contrast. */
+
+.ind-trends-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 6px;
+}
+
+.ind-trends-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  border: 1px solid transparent;
+}
+
+.ind-trends-badge.observed {
+  background: #edf4fc;
+  color: #164b8a;
+  border-color: #c2daf5;
+}
+
+.ind-trends-badge.simulated {
+  background: #fdf3e7;
+  color: #8a4308;
+  border-color: #f0cfa9;
+}
+
+.ind-trends-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.ind-trends-chip {
+  appearance: none;
+  border: 1px solid #d4d9e3;
+  background: #fff;
+  color: #2c3240;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ind-trends-chip:hover {
+  border-color: #2f6db5;
+  color: #164b8a;
+}
+
+.ind-trends-chip.active {
+  background: #1f4f8f;
+  border-color: #1f4f8f;
+  color: #fff;
+}
+
+.ind-trends-chip.sync {
+  border-style: dashed;
+  border-color: #9b5a19;
+  color: #7d430c;
+  background: #fff9f2;
+}
+
+.ind-trends-chip.sync:hover {
+  background: #fcebd6;
+}
+
+.ind-trends-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+
+.ind-trends-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ind-trends-field-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #4b5263;
+}
+
+.ind-trends-field select {
+  min-height: 32px;
+  max-width: 240px;
+  padding: 4px 8px;
+  border: 1px solid #cdd3df;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2430;
+  font-size: 12.5px;
+}
+
+.ind-trends-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #eff2f7;
+  border: 1px solid #dce1eb;
+}
+
+.ind-trends-segmented button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #3a4050;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.ind-trends-segmented button:hover:not(:disabled) {
+  color: #164b8a;
+}
+
+.ind-trends-segmented button[aria-pressed="true"],
+.ind-trends-segmented button[aria-selected="true"] {
+  background: #fff;
+  color: #173f78;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(20, 29, 48, 0.1);
+}
+
+.ind-trends-segmented button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ind-trends-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  margin: 0 0 10px;
+  border-radius: 8px;
+  background: #f7f9fc;
+  border: 1px solid #e3e8f0;
+  font-size: 12.5px;
+  color: #2c3240;
+}
+
+.ind-trends-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ind-trends-summary-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.ind-trends-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e6eaf2;
+}
+
+.ind-trends-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #3a4050;
+}
+
+.ind-trends-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ind-trends-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.ind-trends-bar-row {
+  cursor: pointer;
+}
+
+.ind-trends-bar-row:focus {
+  outline: none;
+}
+
+.ind-trends-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.ind-trends-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #374151;
+}
+
+.ind-trends-selected-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ind-trends-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #d4d9e3;
+  background: #fff;
+  font-size: 12px;
+  color: #1f2430;
+}
+
+.ind-trends-selected-pill button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #5a6273;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.ind-trends-selected-pill button:hover {
+  color: #b91c1c;
+}
+
+.ind-trends-add-select {
+  min-height: 28px;
+  max-width: 210px;
+  padding: 2px 6px;
+  border: 1px solid #cdd3df;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: #1f2430;
+}
+
+.ind-trends-unavailable {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #dce3ef;
+  background: #f8fafd;
+  color: #2c3240;
+  font-size: 13px;
+}
+
+.ind-trends-unavailable p {
+  margin: 0 0 8px;
+}
+
+.ind-trends-table-details {
+  margin-top: 10px;
+}
+
+.ind-trends-table-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #3a4050;
+}
+
+.ind-trends-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #4f5768;
+}
+
+.ind-trends-crosslink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #f7f8fb;
+  border: 1px solid #e4e7ef;
+  font-size: 12px;
+  color: #3a4050;
+}
+
+.ind-trends-teaching-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ind-trends-subcard {
+  border: 1px solid #e5e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.ind-trends-subcard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ind-trends-subcard-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2c3240;
+}
+
+@media (max-width: 1199px) {
+  .ind-trends-controls {
+    gap: 8px 10px;
+  }
+
+  .ind-trends-field select {
+    max-width: 195px;
+  }
+}
+
+@media print {
+  .ind-trends-quick-chips,
+  .ind-trends-controls,
+  .ind-trends-tabs-row,
+  .ind-trends-actions,
+  .ind-trends-selected-bar {
+    display: none;
+  }
+}

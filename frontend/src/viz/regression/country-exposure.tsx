@@ -116,10 +116,14 @@ export function focusTipHeight(lines: readonly TipLine[]): number {
  * student's example has its own section and trend below. Every bar and code is a keyboard stop (one tab stop,
  * arrows move) with the same readout as hover; a collapsed table lists all countries.
  */
-export function CountryExposureChart({ data, limit }: {
+export function CountryExposureChart({ data, limit, selectedCountry, onSelectCountry }: {
   data: TeachingCountriesResponse;
   /** Show only the highest `limit` taxed countries until expanded (the full list is one click away). */
   limit?: number;
+  /** Optional currently tracked example country code to highlight when interactive. */
+  selectedCountry?: string;
+  /** Optional click / Enter / Space handler to select an economy from any taxed bar or untaxed chip. */
+  onSelectCountry?: (country: string) => void;
 }) {
   const { wrapRef, Tip, show, showFor, hide } = useHoverTip();
   useEffect(() => { hide(); }, [data, limit, hide]);
@@ -128,6 +132,7 @@ export function CountryExposureChart({ data, limit }: {
   const [tableOpen, setTableOpen] = useState(false);
   // The focused item draws its own ring (an SVG group shows no outline in every browser).
   const [focused, setFocused] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   const nodeRefs = useRef<(Element & { focus: () => void } | null)[]>([]);
   const tableRef = useRef<HTMLDetailsElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -180,6 +185,14 @@ export function CountryExposureChart({ data, limit }: {
     nodeRefs.current[index]?.focus();
   };
   const onKeyDown = (event: KeyboardEvent, index: number) => {
+    if ((event.key === "Enter" || event.key === " ") && onSelectCountry) {
+      const target = order[index];
+      if (target) {
+        event.preventDefault();
+        onSelectCountry(target.country);
+      }
+      return;
+    }
     let next: number | undefined;
     if (event.key === "ArrowDown" || event.key === "ArrowRight") next = Math.min(order.length - 1, index + 1);
     else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = Math.max(0, index - 1);
@@ -190,6 +203,10 @@ export function CountryExposureChart({ data, limit }: {
     focusAt(next);
   };
   const rule = data.taxed_rule;
+  const tipLinesFor = (row: CountryRow): TipLine[] => {
+    const base = countryTipLines(row, data.year, rule);
+    return onSelectCountry ? [...base, ["操作", "点击设为下方例子"]] : base;
+  };
   // The keyboard readout sits under an item in the upper half of the chart and above one in the lower half, so it
   // never covers the rule line and the table summary under the chart (it did for the last rows and the codes).
   const focusTip = (element: Element, lines: TipLine[]) => {
@@ -201,16 +218,26 @@ export function CountryExposureChart({ data, limit }: {
     }
     show({ clientX: rect.left + rect.width / 2, clientY: rect.top - focusTipHeight(lines) - 16 }, lines);
   };
+  const interactive = Boolean(onSelectCountry);
   const itemProps = (row: CountryRow, index: number) => ({
+    role: interactive ? "button" : "graphics-symbol",
     tabIndex: index === activeIndex ? 0 : -1,
-    "aria-label": `${countryLabel(row.country)}：${waveText(row) ? `${waveText(row)}加税，` : ""}${data.year} 年各货物行业平均 X = ${points(row.mean_exposure)} 个百分点，${countryIndustryNote(row)}，${goodsBalanceText(row, rule)}；方向键切换国家`,
-    onMouseMove: (event: { clientX: number; clientY: number }) => show(event, countryTipLines(row, data.year, rule)),
-    onMouseLeave: hide,
+    "aria-pressed": interactive && selectedCountry !== undefined ? selectedCountry === row.country : undefined,
+    "aria-label": `${countryLabel(row.country)}：${waveText(row) ? `${waveText(row)}加税，` : ""}${data.year} 年各货物行业平均 X = ${points(row.mean_exposure)} 个百分点，${countryIndustryNote(row)}，${goodsBalanceText(row, rule)}；方向键切换国家${interactive ? "，回车选择该国" : ""}`,
+    onClick: onSelectCountry ? () => { setActiveCountry(row.country); onSelectCountry(row.country); } : undefined,
+    onMouseMove: (event: { clientX: number; clientY: number }) => {
+      if (interactive) setHovered(row.country);
+      show(event, tipLinesFor(row));
+    },
+    onMouseLeave: () => {
+      if (interactive) setHovered(null);
+      hide();
+    },
     onKeyDown: (event: KeyboardEvent) => onKeyDown(event, index),
     onFocus: (event: { currentTarget: Element }) => {
       setActiveCountry(row.country);
       setFocused(index);
-      focusTip(event.currentTarget, countryTipLines(row, data.year, rule));
+      focusTip(event.currentTarget, tipLinesFor(row));
     },
     onBlur: () => { setFocused(null); hide(); },
   });
@@ -218,14 +245,19 @@ export function CountryExposureChart({ data, limit }: {
   const bars = taxed.map((row, index) => {
     const y = padT + index * rowH;
     const pp = row.mean_exposure * 100;
+    const isSelected = interactive && selectedCountry === row.country;
+    const isHovered = interactive && hovered === row.country;
     return (
       <g key={row.country} data-country={row.country}
         ref={(node) => { nodeRefs.current[index] = node; }}
-        role="graphics-symbol" className="country-exposure-bar" {...itemProps(row, index)}>
+        className={`country-exposure-bar${interactive ? " is-interactive" : ""}${isSelected ? " is-selected" : ""}`}
+        {...itemProps(row, index)}>
         {/* The whole row is the hit target, wider than the bar. */}
         <rect x={0} y={y} width={width} height={rowH} rx={4}
-          fill="transparent" stroke={focused === index ? "#4b47e0" : "none"} strokeWidth={1.5} />
-        <text x={labelW - 6} y={y + rowH / 2 + 3.8} textAnchor="end" fontSize={11} fontWeight={500} fill="#3a4050">{countryLabel(row.country)}</text>
+          fill={isSelected ? "#eef1ff" : isHovered ? "#f4f6fc" : "transparent"}
+          stroke={focused === index ? "#4b47e0" : isSelected ? "#4b47e0" : "none"}
+          strokeWidth={focused === index ? 1.5 : isSelected ? 1 : 0} />
+        <text x={labelW - 6} y={y + rowH / 2 + 3.8} textAnchor="end" fontSize={11} fontWeight={isSelected ? 700 : 500} fill={isSelected ? "#2c2a86" : "#3a4050"}>{countryLabel(row.country)}</text>
         <rect x={labelW} y={y + (rowH - barH) / 2} width={Math.max(scale(pp), 1.5)} height={barH} rx={2} fill={waveColor(row)} data-wave={row.wave} />
         <text x={labelW + scale(pp) + 4} y={y + rowH / 2 + 3.6} fontSize={10.5} fill="#3a4050"
           style={{ fontVariantNumeric: "tabular-nums" }}>{points(row.mean_exposure)}</text>
@@ -278,7 +310,11 @@ export function CountryExposureChart({ data, limit }: {
         </button>
       )}
       {/* The rule and the imposer are stated once, in the policy line above the chart. */}
-      <p className="country-exposure-note">悬停或用方向键查看每个国家的 X 与对美货物顺差。</p>
+      <p className="country-exposure-note">
+        {interactive
+          ? "悬停或用方向键查看每个国家的 X 与对美货物顺差；点击或按回车切换下方跟踪例子。"
+          : "悬停或用方向键查看每个国家的 X 与对美货物顺差。"}
+      </p>
       <details className="country-exposure-table" ref={tableRef} onToggle={(event) => setTableOpen(event.currentTarget.open)}>
         <summary>{data.countries.length} 国读数表{untaxed.length ? `（含 ${untaxed.length} 国未被加税）` : ""}</summary>
       {untaxed.length > 0 && (
@@ -287,10 +323,12 @@ export function CountryExposureChart({ data, limit }: {
             <span className="country-exposure-codes">
               {untaxed.map((row, i) => {
                 const index = taxed.length + i;
+                const isSelected = interactive && selectedCountry === row.country;
                 return (
                   <span key={row.country} data-country={row.country}
+                    className={`${interactive ? "country-exposure-chip--interactive" : ""}${isSelected ? " is-selected" : ""}`.trim() || undefined}
                     ref={(node) => { nodeRefs.current[index] = node; }}
-                    role="graphics-symbol" {...itemProps(row, index)}>
+                    {...itemProps(row, index)}>
                     {row.country}
                   </span>
                 );

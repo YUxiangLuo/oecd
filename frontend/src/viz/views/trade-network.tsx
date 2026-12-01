@@ -247,10 +247,16 @@ function NetworkDialogFocus({
 export function NetworkViz({
   data,
   onInspectCountry,
+  comparedCountries = [],
+  onToggleCompareCountry,
 }: {
   data: NetworkData;
   /** 节点被选中时调用；取消选中不调用。 */
   onInspectCountry?: (country: string) => void;
+  /** Economies currently in the step's comparison list (used for detail-panel toggle button state). */
+  comparedCountries?: readonly string[];
+  /** Optional click handler to add/remove the selected node in the step's comparison list. */
+  onToggleCompareCountry?: (country: string) => void;
 }) {
   const idBase = useId().replaceAll(":", "");
   const markerId = `network-edge-arrow-${idBase}`;
@@ -642,14 +648,30 @@ export function NetworkViz({
         <div className="network-detail">
           <div className="network-detail-head">
             <strong>{countryLabel(selected)}</strong>
-            <button
-              type="button"
-              aria-label="关闭节点详情"
-              title="关闭节点详情"
-              onClick={() => setSelected(null)}
-            >
-              ×
-            </button>
+            <span className="network-detail-actions">
+              {onToggleCompareCountry && (
+                <button
+                  type="button"
+                  className="secondary network-compare-btn"
+                  aria-pressed={comparedCountries.includes(selected)}
+                  onClick={() => onToggleCompareCountry(selected)}
+                >
+                  {comparedCountries[0] === selected
+                    ? "当前国家 A"
+                    : comparedCountries.includes(selected)
+                      ? "移出本步对比"
+                      : "加入本步对比"}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="关闭节点详情"
+                title="关闭节点详情"
+                onClick={() => setSelected(null)}
+              >
+                ×
+              </button>
+            </span>
           </div>
           <div className="network-detail-grid">
             {NETWORK_METRICS.map((m) => (

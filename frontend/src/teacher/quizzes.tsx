@@ -37,6 +37,12 @@ const QUIZ_ERROR_ID = "teacher-quiz-error";
 /** What a student sees after a wrong answer when the hint is left empty (gvcsim/quizzes.py grade). */
 const DEFAULT_WRONG_FEEDBACK = "回答不正确，请重新阅读题目与选项后再试。";
 const RESTORE_NOTE = "“恢复默认”把当前默认题目填进编辑区，点“保存并生效”后才生效。";
+const QUIZ_STAGES = [
+  { label: "一 · 数据接入", first: 1, last: 1 },
+  { label: "二 · 指标计算", first: 2, last: 5 },
+  { label: "三 · 图表比较", first: 6, last: 9 },
+  { label: "四 · 关税回归", first: 10, last: 14 },
+] as const;
 
 type QuizStep = TeacherQuizBank["steps"][number];
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -137,13 +143,30 @@ export function QuizzesTab() {
     setConfirmation({ title: "保存并生效", message: IMPACT, run: () => { void save(); } });
   };
   if (!bank) return error ? <LoadFailure what="理解题" error={error} onRetry={() => { void load(); }} /> : <p role="status">正在加载理解题…</p>;
+  const quizSteps = bank.steps.filter((s) => s.step >= 1 && s.step <= 14);
+  const customizedCount = quizSteps.filter((s) => !s.is_default).length;
+  const totalQuestions = quizSteps.reduce((sum, s) => sum + s.questions.length, 0);
+  const stageGroups = QUIZ_STAGES.map((group) => ({
+    ...group,
+    steps: quizSteps.filter((s) => s.step >= group.first && s.step <= group.last),
+  })).filter((group) => group.steps.length > 0);
   return <div className="teacher-quizzes">
     <p className="tipbox">步骤 1–14 为系统统一题库，不按班级配置。每步 1–3 道判断题或单选题。{IMPACT.split("确定保存吗？")[0]}{RESTORE_NOTE}</p>
-    <div className="toolbar" aria-label="理解题步骤列表">
-      {bank.steps.filter((s) => s.step >= 1 && s.step <= 14).map((s) => <button key={s.step} disabled={saving} aria-current={step === s.step ? "step" : undefined}
-        onClick={() => { if (s.step !== step) guard.attempt(() => { setStep(s.step); setDraft(structuredClone(s.questions)); setConflict(false); setError(null); setNotice(""); setInvalidField(null); }); }}>
-        {s.step}. {s.title} · {s.questions.length} 题 · {quizStepStatus(s).badge}
-      </button>)}
+    <p className="quiz-summary-bar muted">
+      当前题库：已自定义 <b>{customizedCount} / {quizSteps.length}</b> 步 · 共 <b>{totalQuestions}</b> 道题
+    </p>
+    <div className="quiz-step-groups" aria-label="理解题步骤列表">
+      {stageGroups.map((group) => (
+        <div key={group.label} className="quiz-stage-group">
+          <span className="quiz-stage-label">{group.label}</span>
+          <div className="toolbar">
+            {group.steps.map((s) => <button key={s.step} disabled={saving} aria-current={step === s.step ? "step" : undefined}
+              onClick={() => { if (s.step !== step) guard.attempt(() => { setStep(s.step); setDraft(structuredClone(s.questions)); setConflict(false); setError(null); setNotice(""); setInvalidField(null); }); }}>
+              {s.step}. {s.title} · {s.questions.length} 题 · {quizStepStatus(s).badge}
+            </button>)}
+          </div>
+        </div>
+      ))}
     </div>
     <h3>步骤 {step} · {current?.title}</h3>
     {current && <p>{quizStepStatus(current).detail}</p>}

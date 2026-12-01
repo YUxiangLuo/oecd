@@ -70,7 +70,7 @@ export function IntroOverlay({ user, meta, stepsData, onDone, returnFocusRef }: 
 
   const scenes = [
     <section key={0} className="intro-scene">
-      <p className="intro-eyebrow">全球价值链与贸易政策实验</p>
+      <p className="intro-eyebrow">虚拟仿真实验导览</p>
       <h1 id={titleId} className="intro-title">{SYSTEM_NAME}</h1>
       <p className="intro-lede">{PRODUCT_SUMMARY}</p>
       <div className="intro-cards">

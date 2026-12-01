@@ -1249,3 +1249,77 @@ describe("steps 2–4 notes read plainly (round 17)", () => {
     expect(displayedSumNote([1.0004, 1.0004, 1.0004, 1.0004], 4.0016, 3)).toBe("（上表各项按显示值相加为 4.000，差别来自四舍五入）");
   });
 });
+
+describe("Steps 2–5 Wave 1 interactivity upgrades", () => {
+  test("Step 5 NetworkCentralityDemo toggles edges live, recalculates degree/betweenness, and resets all 9 edges", () => {
+    const view = render(<NetworkCentralityDemo />);
+    expect(view.container.textContent).toContain("当前连通边：9 / 9");
+    expect(view.queryByRole("button", { name: "重置 9 条边" })).toBeNull();
+    expect(view.getByRole("status").textContent).toContain("度 = 4");
+
+    // Cut DEU → CHN edge
+    const edgeSwitch = view.getByRole("switch", { name: /有向边 DEU → CHN/ });
+    expect(edgeSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(edgeSwitch);
+    expect(edgeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(view.container.textContent).toContain("当前连通边：8 / 9");
+    expect(view.getByRole("status").textContent).toContain("度 = 3");
+    expect(view.getByRole("status").textContent).toContain("已断开 1 条边");
+
+    // Switch to betweenness: DEU betweenness drops from 8 when DEU → CHN is cut (now USA/MEX → CHN unreachable)
+    fireEvent.click(view.getByRole("button", { name: "查看介数的算法" }));
+    expect(view.getByRole("status").textContent).toContain("介数 = 6");
+
+    // Reset restores all 9 edges and exact baseline metrics
+    fireEvent.click(view.getByRole("button", { name: "重置 9 条边" }));
+    expect(view.container.textContent).toContain("当前连通边：9 / 9");
+    expect(view.getByRole("status").textContent).toContain("介数 = 8");
+    expect(view.queryByRole("button", { name: "重置 9 条边" })).toBeNull();
+  });
+
+  test("Steps 2–4 DecompositionDemo supports click/keyboard pin on formula & bar segments plus try-it chips", async () => {
+    const fullRow = {
+      country: "CHN", industry: "C26", year: 2020,
+      gross_exports: 100, DVAex: 50, DVArt: 5, DDC: 5, FVA: 30, FDC: 8, taxsub: 2,
+    };
+    const cSpy = spyOn(api, "countryIndicatorsForCountry").mockResolvedValue([{ ...fullRow, industry: null }]);
+    const iSpy = spyOn(api, "industryIndicatorsAll").mockResolvedValue({
+      total: 2, page: 1, page_size: 200, rows: [fullRow, { ...fullRow, industry: "A01_02", DVAex: 80, FVA: 10 }],
+    });
+    const picked: Array<[number, string]> = [];
+    const views: Array<{ level: string; industry?: string }> = [];
+    try {
+      const view = render(
+        <DecompositionDemo
+          step={4}
+          meta={{ years: [2020], countries: ["CHN", "USA"], sectors: ["A01_02", "C26"], dataset: null }}
+          primaryYear={2020}
+          primaryCountry="CHN"
+          onPrimaryChange={(y, c) => picked.push([y, c])}
+          onViewChange={(v) => views.push(v)}
+        />,
+      );
+      await waitFor(() => expect(view.container.querySelector(".decomp-seg")).not.toBeNull());
+
+      // Pin FVA via keyboard Enter on formula term
+      const fvaTerm = view.getByRole("button", { name: "FVA" });
+      expect(fvaTerm.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.keyDown(fvaTerm, { key: "Enter" });
+      expect(fvaTerm.getAttribute("aria-pressed")).toBe("true");
+      expect(fvaTerm.className).toContain("pinned");
+
+      // Click again unpins
+      fireEvent.click(fvaTerm);
+      expect(fvaTerm.getAttribute("aria-pressed")).toBe("false");
+
+      // Click Step 2 "试试看" chip for CHN · C26
+      const chip = view.getByRole("button", { name: /电子制造 CHN · C26/ });
+      fireEvent.click(chip);
+      expect(picked.at(-1)).toEqual([2020, "CHN"]);
+      expect(views.at(-1)).toEqual({ level: "sector", industry: "C26" });
+    } finally {
+      cSpy.mockRestore();
+      iSpy.mockRestore();
+    }
+  });
+});

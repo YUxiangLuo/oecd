@@ -337,6 +337,89 @@ export function CourseSidebar({ stepsData, current, completion, materialGate, on
   );
 }
 
+interface CourseStageStepperProps {
+  stepsData: StepsResponse;
+  current: number;
+  completedSteps: Set<number>;
+  materialGate?: ReportGateItem[] | null;
+  currentMaterialStatus?: MaterialStatus;
+  reportCurrent?: boolean | null;
+  onNavigate: (step: number) => void;
+}
+
+/** First unfinished step in a stage (or its first step once every step in the stage is fully done). */
+export function stageTargetStep(
+  stageSteps: readonly Step[],
+  completedSteps: ReadonlySet<number>,
+  materialGate: ReportGateItem[] | null | undefined,
+  current: number,
+  currentMaterialStatus?: MaterialStatus,
+  reportCurrent?: boolean | null,
+): number {
+  const unfinished = stageSteps.find((step) => {
+    const status = stepMaterialStatus(step.n, current, materialGate ?? null, currentMaterialStatus);
+    return stepProgress(step, completedSteps.has(step.n), status, reportCurrent === false) !== "done";
+  });
+  return unfinished?.n ?? stageSteps[0]?.n ?? current;
+}
+
+/** In-flow 5-stage horizontal guidance bar at the top of the step content (0px fixed-chrome height tax). */
+export function CourseStageStepper({
+  stepsData,
+  current,
+  completedSteps,
+  materialGate = null,
+  currentMaterialStatus,
+  reportCurrent,
+  onNavigate,
+}: CourseStageStepperProps) {
+  const stages = [...new Set(stepsData.steps.map((step) => step.stage))];
+  const currentStage = stepsData.steps.find((step) => step.n === current)?.stage;
+  if (!stages.length) return null;
+  return (
+    <nav className="course-stage-stepper" aria-label="实验五阶段进度引导">
+      <ol className="stage-stepper-list">
+        {stages.map((stage) => {
+          const stageSteps = stepsData.steps.filter((step) => step.stage === stage);
+          const stageName = stepsData.stages[String(stage)] ?? `阶段 ${stage}`;
+          const states = stageSteps.map((step) =>
+            stepProgress(step, completedSteps.has(step.n), stepMaterialStatus(step.n, current, materialGate, currentMaterialStatus), reportCurrent === false),
+          );
+          const doneCount = states.filter((state) => state === "done").length;
+          const partialCount = states.filter((state) => state === "partial").length;
+          const allDone = stageSteps.length > 0 && doneCount === stageSteps.length;
+          const hasPartial = !allDone && (doneCount > 0 || partialCount > 0);
+          const active = stage === currentStage;
+          const targetStepNumber = stageTargetStep(stageSteps, completedSteps, materialGate, current, currentMaterialStatus, reportCurrent);
+          const targetStep = stageSteps.find((step) => step.n === targetStepNumber) ?? stageSteps[0];
+          const tone = active ? "active" : allDone ? "done" : hasPartial ? "partial" : "future";
+          const label = [
+            `阶段${ROMAN[stage] || stage}：${stageName}`,
+            `已完成 ${doneCount}/${stageSteps.length} 步`,
+            active ? "当前所在阶段" : targetStep ? `前往步骤 ${targetStep.n}：${targetStep.title}` : null,
+          ].filter(Boolean).join("，");
+          return (
+            <li key={stage} className="stage-stepper-item">
+              <button
+                type="button"
+                className={`stage-stepper-btn stage-stepper-btn--${tone}`}
+                aria-current={active ? "step" : undefined}
+                aria-label={label}
+                title={label}
+                onClick={() => onNavigate(targetStepNumber)}
+              >
+                <span className="stage-stepper-badge" aria-hidden="true">{allDone ? "✓" : (ROMAN[stage] || stage)}</span>
+                <span className="stage-stepper-name" aria-hidden="true">{stageName}</span>
+                <span className="stage-stepper-count" aria-hidden="true">{doneCount}/{stageSteps.length}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 interface StepNavigationProps {
   step: Step;
   previous?: Step;

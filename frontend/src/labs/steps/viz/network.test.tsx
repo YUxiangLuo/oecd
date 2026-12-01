@@ -128,3 +128,66 @@ test("browsing across all five views of step 9 records nothing: material is made
   expect(recordedPatches(save).at(-1)!.observations!.every((item) => item.source === "explicit-network-ranking" && item.year === 2019)).toBe(true);
   expect(screen.queryByRole("button", { name: RECORDED_CHART_LABEL })).toBeNull();
 });
+
+test("step 9 click-to-compare works from EgoNetwork partner circles and NetworkViz detail panel without recording material", async () => {
+  const multiMeta: Meta = {
+    countries: ["CHN", "USA", "DEU", "JPN"],
+    sectors: ["C26"],
+    years: [2019, 2020],
+    dataset: { release_id: "a".repeat(32), years: [2019, 2020] },
+  };
+  spyOn(api, "indicatorSchema").mockResolvedValue({ groups: [], fields: {} });
+  spyOn(api, "industryIndicatorsAll").mockImplementation(async (year, country) => ({
+    rows: [{ country, industry: "C26", year, "weighted degree": 10, "weighted indegree": 4, "weighted outdegree": 6, betweenesscentrality: 2 }],
+    total: 1,
+    page: 1,
+    page_size: 200,
+  }));
+  spyOn(api, "network").mockResolvedValue({
+    nodes: [
+      { country: "CHN", gvc_production_share: 0.4, "weighted degree": 100, gross_exports: 80 },
+      { country: "USA", gvc_production_share: 0.3, "weighted degree": 90, gross_exports: 70 },
+      { country: "DEU", gvc_production_share: 0.5, "weighted degree": 85, gross_exports: 65 },
+      { country: "JPN", gvc_production_share: 0.35, "weighted degree": 75, gross_exports: 60 },
+    ],
+    edges: [
+      { source: "CHN", target: "USA", flow: 50 },
+      { source: "USA", target: "CHN", flow: 40 },
+      { source: "CHN", target: "DEU", flow: 35 },
+      { source: "DEU", target: "CHN", flow: 30 },
+      { source: "CHN", target: "JPN", flow: 28 },
+      { source: "JPN", target: "CHN", flow: 25 },
+    ],
+  });
+  const save = mock((_patch: Partial<VizStepState>) => {});
+  const saveView = mock((_patch: Partial<VizStepState>) => {});
+  const view = render(
+    <NetworkVizStep
+      meta={multiMeta}
+      step={step}
+      state={{ data: { chart: "heat", year: 2020, compared: ["CHN", "USA"] }, save, saveView, syncing: false, syncError: null, syncNow: () => {}, complete: false }}
+    />,
+  );
+  const bar = screen.getByRole("group", { name: "图表视角" });
+
+  // 贸易伙伴 EgoNetwork: click DEU partner circle -> adds DEU to step comparison without saving observations
+  fireEvent.click(within(bar).getByRole("button", { name: "贸易伙伴" }));
+  const deuPartner = await waitFor(() => {
+    const el = view.container.querySelector('[data-partner="DEU"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  fireEvent.click(deuPartner);
+  await waitFor(() => expect(screen.getByLabelText("当前图表范围").textContent).toContain("DEU 德国"));
+  expect(recordedPatches(save)).toHaveLength(0);
+
+  // 全球贸易网络图 NetworkViz: click JPN node -> detail panel "加入本步对比" adds JPN without saving observations
+  fireEvent.click(within(bar).getByRole("button", { name: "全球贸易网络图" }));
+  const jpnNode = await screen.findByRole("button", { name: /JPN 日本/ });
+  fireEvent.click(jpnNode);
+  const addBtn = await screen.findByRole("button", { name: "加入本步对比" });
+  fireEvent.click(addBtn);
+  await waitFor(() => expect(screen.getByRole("button", { name: "移出本步对比" })).toBeTruthy());
+  expect(recordedPatches(save)).toHaveLength(0);
+  expect(saveView.mock.calls.some(([patch]) => (patch.network_browse as { countries?: string[] } | undefined)?.countries?.includes("JPN"))).toBe(true);
+});

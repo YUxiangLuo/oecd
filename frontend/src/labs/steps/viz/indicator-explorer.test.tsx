@@ -1200,3 +1200,110 @@ describe("steps 6–8 keep an exploration-only selection and say where carried c
     } finally { rows.mockRestore(); schema.mockRestore(); }
   });
 });
+
+describe("Steps 6-8 geo-grid toggle and click-to-compare cross-filtering", () => {
+  const geoMeta: Meta = {
+    years: [2019, 2020],
+    countries: ["CHN", "USA", "DEU", "JPN", "KOR", "VNM"],
+    sectors: ["C26"],
+    dataset: { years: [2019, 2020], release_id: release },
+  };
+  const geoCountryRows = (year: number) => [
+    { country: "CHN", gross_exports: 200, FVA: 30, DVAex: 120, DVArt: 10, DDC: 5, FDC: 10, taxsub: 5, PLv: 3.1, PLy: 3.0, PLv_GVC: 4.1, PLy_GVC: 3.9, GVCPs: 1.05 },
+    { country: "USA", gross_exports: 180, FVA: 18, DVAex: 130, DVArt: 12, DDC: 4, FDC: 6, taxsub: 4, PLv: 2.8, PLy: 2.6, PLv_GVC: 3.8, PLy_GVC: 3.1, GVCPs: 1.23 },
+    { country: "DEU", gross_exports: 160, FVA: 42, DVAex: 90, DVArt: 8, DDC: 6, FDC: 8, taxsub: 2, PLv: 3.2, PLy: 3.2, PLv_GVC: 4.0, PLy_GVC: 4.0, GVCPs: 1.0 },
+    { country: "JPN", gross_exports: 140, FVA: 24, DVAex: 95, DVArt: 6, DDC: 4, FDC: 5, taxsub: 2, PLv: 3.0, PLy: 2.7, PLv_GVC: 4.2, PLy_GVC: 3.5, GVCPs: 1.2 },
+    { country: "KOR", gross_exports: 120, FVA: 40, DVAex: 65, DVArt: 4, DDC: 3, FDC: 6, taxsub: 1, PLv: 3.4, PLy: 3.6, PLv_GVC: 4.1, PLy_GVC: 4.5, GVCPs: 0.91 },
+    { country: "VNM", gross_exports: 90, FVA: 45, DVAex: 35, DVArt: 2, DDC: 2, FDC: 5, taxsub: 1, PLv: 2.9, PLy: 3.8, PLv_GVC: 3.4, PLy_GVC: 4.6, GVCPs: 0.74 },
+  ].map((row) => ({ ...row, year }));
+
+  test("国家对比 toggles between 分布与排名 and 地理分布 using cached rows, and clicks add/remove countries without recording material", async () => {
+    const rowsSpy = spyOn(api, "countryIndicators").mockImplementation(async (year) => geoCountryRows(year));
+    const schemaSpy = spyOn(api, "indicatorSchema").mockResolvedValue({ groups: [], fields: {} });
+    const saves: VizStepState[] = [];
+    const viewSaves: Partial<VizStepState>[] = [];
+    try {
+      const view = render(
+        <TradeVizStep
+          meta={geoMeta}
+          step={step}
+          state={{
+            data: { compared: ["CHN", "USA"] },
+            save: (patch) => saves.push(patch),
+            saveView: (patch) => viewSaves.push(patch),
+            complete: false,
+            syncing: false,
+            syncError: null,
+            syncNow: () => {},
+          }}
+        />,
+      );
+      await view.findByRole("button", { name: "国家对比" });
+      fireEvent.click(view.getByRole("button", { name: "国家对比" }));
+      await view.findByRole("group", { name: "国家对比展示方式" });
+      const fetchesBeforeGeo = rowsSpy.mock.calls.length;
+
+      // Click DEU on DistributionStrip -> added as 3rd country (pure browse state, 0 observations recorded)
+      fireEvent.click(view.container.querySelector('[data-hit="DEU"]')!);
+      await waitFor(() => expect(view.getByLabelText("当前图表范围").textContent).toContain("DEU 德国"));
+      expect(saves).toHaveLength(0);
+      expect(viewSaves.some((patch) => patch.browse_selection?.others?.includes("DEU"))).toBe(true);
+
+      // Switch to 地理分布: zero extra API fetches, renders border-safe caption
+      fireEvent.click(view.getByRole("button", { name: "地理分布" }));
+      expect(rowsSpy.mock.calls.length).toBe(fetchesBeforeGeo);
+      expect(view.container.textContent).toContain("不含国界线，非行政区划地图");
+
+      // Click JPN tile on EconomyGeoGrid -> added as 4th country; click DEU tile -> removed
+      fireEvent.click(view.container.querySelector('[data-code="JPN"]')!);
+      await waitFor(() => expect(view.getByLabelText("当前图表范围").textContent).toContain("JPN 日本"));
+      fireEvent.click(view.container.querySelector('[data-code="DEU"]')!);
+      await waitFor(() => expect(view.getByLabelText("当前图表范围").textContent).not.toContain("DEU 德国"));
+      expect(saves).toHaveLength(0);
+
+      // Switch to 定位图 (QuadrantScatter) and click VNM dot -> added without recording material
+      fireEvent.click(view.getByRole("button", { name: "定位图" }));
+      const vnmDot = await waitFor(() => {
+        const el = view.container.querySelector('[data-entity="VNM"]');
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      fireEvent.click(vnmDot);
+      await waitFor(() => expect(view.getByLabelText("当前图表范围").textContent).toContain("VNM 越南"));
+      expect(saves).toHaveLength(0);
+    } finally {
+      rowsSpy.mockRestore();
+      schemaSpy.mockRestore();
+    }
+  });
+
+  test("Step 8 国家对比 地理分布 uses diverging scale centered on 1.0 for GVCPs", async () => {
+    const rowsSpy = spyOn(api, "countryIndicators").mockImplementation(async (year) => geoCountryRows(year));
+    const schemaSpy = spyOn(api, "indicatorSchema").mockResolvedValue({ groups: [], fields: {} });
+    try {
+      const view = render(
+        <LengthVizStep
+          meta={geoMeta}
+          step={{ n: 8 } as Step}
+          state={{
+            data: { compared: ["CHN", "USA"] },
+            save: () => {},
+            complete: false,
+            syncing: false,
+            syncError: null,
+            syncNow: () => {},
+          }}
+        />,
+      );
+      await view.findByRole("button", { name: "国家对比" });
+      fireEvent.click(view.getByRole("button", { name: "国家对比" }));
+      fireEvent.change(await view.findByLabelText("指标"), { target: { value: "GVCPs" } });
+      fireEvent.click(await view.findByRole("button", { name: "地理分布" }));
+      expect(view.container.textContent).toContain("< 1（偏下游）");
+      expect(view.container.textContent).toContain("> 1（偏上游）");
+    } finally {
+      rowsSpy.mockRestore();
+      schemaSpy.mockRestore();
+    }
+  });
+});

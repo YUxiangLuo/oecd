@@ -1,0 +1,121 @@
+.tariff-delta-slider {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border: 1px solid #dcdff0;
+  border-radius: 10px;
+  background: #f8f9fe;
+}
+.tds-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.tds-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #242b3d;
+}
+.tds-target {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #4a5368;
+}
+.tds-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.tds-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+.tds-slider-wrap label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: #343d52;
+}
+.tds-slider-wrap input[type="range"] {
+  flex: 1;
+  min-width: 110px;
+  accent-color: #4b47e0;
+  cursor: pointer;
+}
+.tds-tau-val {
+  flex: none;
+  min-width: 38px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #3733b5;
+}
+.tds-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.tds-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #d4d8e6;
+  background: #fff;
+  color: #3c4559;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tds-chip:hover { border-color: #8f8be8; background: #f5f4ff; }
+.tds-chip[aria-pressed="true"] {
+  border-color: #4b47e0;
+  background: #4b47e0;
+  color: #fff;
+}
+.tds-chip:focus-visible, .tds-reset:focus-visible { outline: 2px solid #4b47e0; outline-offset: 2px; }
+.tds-reset {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid #d4d8e6;
+  background: #fff;
+  color: #4a5368;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.tds-reset:disabled { opacity: 0.45; cursor: not-allowed; }
+.tds-readout {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed #d9dced;
+  display: grid;
+  gap: 4px;
+}
+.tds-main {
+  margin: 0;
+  font-size: 13px;
+  color: #1f2738;
+  font-variant-numeric: tabular-nums;
+}
+.tds-main strong { color: #3733b5; }
+.tds-ci {
+  margin: 0;
+  font-size: 12px;
+  color: #465066;
+  font-variant-numeric: tabular-nums;
+}
+.tds-caveat {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #5a6378;
+}

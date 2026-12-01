@@ -36,6 +36,26 @@ def choose(browser, name, value):
     browser.run("wait", "--fn", f"document.querySelector({json.dumps(selector)}).checked")
 
 
+def wait_indicator_step_ready(browser, step):
+    """Wait for Steps 2–5 async data/DOM readiness without relying on networkidle.
+
+    Steps 2–5 embed local reading PDFs via <object type="application/pdf">; Chrome's PDF
+    viewer OOPIF prevents agent-browser 0.45+'s `wait --load networkidle` from settling.
+    """
+    browser.run("wait", "--load", "load")
+    ready_fn = (
+        f"(() => {{ const h = document.querySelector('#current-step-heading');"
+        f" const t = document.getElementById('step-task-title-{step}');"
+        f" if (!h?.textContent?.trim() || !t) return false;"
+        f" if (document.querySelector('main [aria-busy=\"true\"]')) return false;"
+        f" if (Array.from(document.querySelectorAll('main [role=\"status\"]')).some((el) => /加载中|正在加载|正在读取/.test(el.textContent || ''))) return false;"
+        f" if (!document.querySelector('main .material-card')) return false;"
+        f" if ({step} === 5) return Boolean(document.querySelector('main .net-demo-svg .net-demo-node') && document.querySelector('main table.indicator-data-table tbody tr, main .async-empty'));"
+        f" return Boolean(document.querySelector('main .decomp-table tbody tr, main .decomp-unavailable')); }})()"
+    )
+    browser.run("wait", "--fn", ready_fn)
+
+
 def main():
     base = os.environ["GVCSIM_BASE_URL"].rstrip("/")
     output = Path(os.environ["GVCSIM_E2E_ARTIFACT_DIR"]).resolve()
@@ -85,7 +105,10 @@ def main():
         for step in range(1, 15):
             student.run("open", f"{base}/?step={step}")
             student.run("wait", ".quiz-question")
-            student.run("wait", "--load", "networkidle")
+            if 2 <= step <= 5:
+                wait_indicator_step_ready(student, step)
+            else:
+                student.run("wait", "--load", "networkidle")
             if 6 <= step <= 9:
                 # Hard requirements: a time-series view and a country-comparison view on every chart step.
                 views = json.loads(

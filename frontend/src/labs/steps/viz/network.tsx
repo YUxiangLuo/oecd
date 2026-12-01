@@ -46,10 +46,12 @@ type Lens = "heat" | "network";
 export const STEP10_DEFAULT_LENS: Lens = "heat";
 const STEP10_LENS_KEYS: Lens[] = ["heat", "network"];
 
-function TradeNetworkOverview({ meta, year, onYear }: {
+function TradeNetworkOverview({ meta, year, onYear, comparedCountries, onToggleCompareCountry }: {
   meta: Meta;
   year: number;
   onYear: (year: number) => void;
+  comparedCountries?: readonly string[];
+  onToggleCompareCountry?: (country: string) => void;
 }) {
   const requestKey = `${currentReleaseId(meta)}:trade-network:${year}`;
   const query = useAsync(() => api.network(year), [requestKey], { requestKey });
@@ -58,7 +60,7 @@ function TradeNetworkOverview({ meta, year, onYear }: {
       eyebrow="国家间贸易"
       title="全球贸易网络图"
       what={<>节点是经济体，箭头从出口方指向进口方，表示跨国的中间品和最终品贸易（不含国内）。边越粗，贸易流量越大；节点大小默认表示 GVC 生产份额，可切换指标。</>}
-      read={<>悬停国家查看贸易伙伴，点击节点进入大图，查看主要流入、流出伙伴。节点按预设地理区域摆放，不是算法聚类结果。</>}
+      read={<>悬停国家查看贸易伙伴，点击节点进入大图，查看主要流入、流出伙伴；也可在节点详情中一键将该经济体加入本步对比。节点按预设地理区域摆放，不是算法聚类结果。</>}
       find={<>比较中国、美国、德国的主要贸易联系，观察区域内和区域间的流向。</>}
       note="本图与贸易伙伴视角均展示具名经济体之间的贸易，不含 ROW（世界其他地区余项）。默认按阈值筛选显示；调整显示比例不改变伙伴详情的贸易额或完整网络上的中心性。节点指标仍按完整数据计算。本图没有可记录的读数条目，不能直接解释国家×行业的中心性。"
     >
@@ -67,10 +69,14 @@ function TradeNetworkOverview({ meta, year, onYear }: {
       </div>
       {query.status !== "success" ? (
         <AsyncStateMessage status={query.status} error={query.error} loadingLabel={`加载 ${year} 年贸易网络中…`} onRetry={query.retry} />
-      ) : query.data ? <NetworkViz data={{
-        nodes: query.data.nodes.filter((node) => node.country !== "ROW"),
-        edges: query.data.edges.filter((edge) => edge.source !== "ROW" && edge.target !== "ROW"),
-      }} /> : <p className="muted">该年份暂无网络数据。</p>}
+      ) : query.data ? <NetworkViz
+        data={{
+          nodes: query.data.nodes.filter((node) => node.country !== "ROW"),
+          edges: query.data.edges.filter((edge) => edge.source !== "ROW" && edge.target !== "ROW"),
+        }}
+        comparedCountries={comparedCountries}
+        onToggleCompareCountry={onToggleCompareCountry}
+      /> : <p className="muted">该年份暂无网络数据。</p>}
     </ChartStory>
   );
 }
@@ -197,9 +203,9 @@ export function NetworkVizStep({ meta, step, state }: { meta: Meta; step: Step; 
           state.save({ compared: countries, metric: records[0]?.metric, observations: records, material_chosen: true, material_label: label });
         }}
         extraLenses={[{ key: "partners", label: "贸易伙伴" }, { key: "global-network", label: "全球贸易网络图" }]}
-        renderExtra={(key, countries, trendYear, onTrendYear) => key === "global-network"
-          ? <TradeNetworkOverview meta={meta} year={trendYear} onYear={onTrendYear} />
-          : <TradePartners meta={meta} countries={countries} year={trendYear} onYear={onTrendYear} />}
+        renderExtra={(key, countries, trendYear, onTrendYear, onToggleCountry) => key === "global-network"
+          ? <TradeNetworkOverview meta={meta} year={trendYear} onYear={onTrendYear} comparedCountries={countries} onToggleCompareCountry={onToggleCountry} />
+          : <TradePartners meta={meta} countries={countries} year={trendYear} onYear={onTrendYear} onToggleCountry={onToggleCountry} />}
         renderTable={(trendYear, onTrendYear) => (
           <IndustryHeatTable
             meta={meta} year={trendYear} onYear={onTrendYear} drill={drill} heatSort={heatSort} heatCoverage={heatCoverage}

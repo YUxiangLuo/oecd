@@ -14,6 +14,7 @@ import anyio
 
 from gvcsim import artifacts, concurrency, shocks
 from gvcsim import config as app_config
+from gvcsim.file_identity import FileState, file_state
 from gvcsim.regression.design import OUTCOMES, RegressionDesign
 from gvcsim.regression.panel import run_design_with_benchmark
 from gvcsim.regression.spec import DEFAULT_SPEC
@@ -23,6 +24,7 @@ from gvcsim.regression.teaching import (
     VERSION,
     available_baselines,
     first_wave_decomposition,
+    industry_trends,
     model_snapshot,
     variable_catalog,
 )
@@ -54,6 +56,7 @@ def clear_result_cache() -> None:
         _DEFAULT_RUN_CACHE.clear()
     with _OVERVIEW_LOCK:
         _COUNTRY_OVERVIEW_CACHE.clear()
+        _INDUSTRY_TRENDS_CACHE.clear()
 
 
 def clear_rate_limits() -> None:
@@ -122,6 +125,8 @@ def _regression_preflight(result: dict[str, Any]) -> dict[str, Any]:
 
 
 _COUNTRY_OVERVIEW_CACHE: list[tuple[Any, dict]] = []
+_INDUSTRY_TRENDS_CACHE: OrderedDict[tuple[str, str, FileState | None, FileState, str], dict[str, Any]] = OrderedDict()
+_INDUSTRY_TRENDS_CACHE_SIZE = 128
 
 
 _OVERVIEW_LOCK = threading.Lock()
@@ -136,6 +141,35 @@ def _cached_on_panel(cache: list[tuple[Any, dict]], panel: Any, build: Any) -> d
         value = build(panel)
         cache[:] = [(panel, value)]
         return value
+
+
+def teaching_industry_trends(country: str = "") -> dict[str, Any]:
+    """Compute and cache industry-level simulated trends bound to one exact release and file state."""
+    root = app_config.PROCESSED_DIR.resolve()
+    release = artifacts.release_identity(root)
+    panel_path = root / "panel_teaching.csv"
+    if not panel_path.exists():
+        raise FileNotFoundError(f"缺少预计算产物 {panel_path.name},请先运行 `uv run gvcsim compute`")
+    artifacts.validate_artifact(panel_path)
+    panel_state = file_state(panel_path)
+    dataset_path = root / artifacts.DATASET_METADATA
+    dataset_state = file_state(dataset_path) if dataset_path.is_file() else None
+    country_norm = country.strip().upper()
+    cache_key = (str(root), release, dataset_state, panel_state, country_norm)
+    with _OVERVIEW_LOCK:
+        cached = _INDUSTRY_TRENDS_CACHE.get(cache_key)
+        if cached is not None:
+            _INDUSTRY_TRENDS_CACHE.move_to_end(cache_key)
+            return cached
+        panel = artifacts.read_csv_artifact(panel_path)
+        if artifacts.release_identity(root) != release or file_state(panel_path) != panel_state:
+            raise ValueError("课程数据在读取期间发生变化，请重试")
+        result = industry_trends(panel, country=country_norm or None)
+        _INDUSTRY_TRENDS_CACHE[cache_key] = result
+        _INDUSTRY_TRENDS_CACHE.move_to_end(cache_key)
+        while len(_INDUSTRY_TRENDS_CACHE) > _INDUSTRY_TRENDS_CACHE_SIZE:
+            _INDUSTRY_TRENDS_CACHE.popitem(last=False)
+        return result
 
 
 def estimate_overview(panel: Any, release: str | None = None) -> dict:

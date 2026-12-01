@@ -184,6 +184,32 @@ function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   return getWithToken<T>(url, getActiveAuthToken(), undefined, signal);
 }
 
+function downloadFilename(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (star?.[1]) {
+    try { return decodeURIComponent(star[1].trim()); } catch { /* ignore malformed encoding */ }
+  }
+  const plain = /filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)/i.exec(disposition);
+  return (plain?.[1] ?? plain?.[2])?.trim() || fallback;
+}
+
+async function getBlob(url: string, fallbackFilename: string, callerSignal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
+  const requestToken = getActiveAuthToken();
+  return withRequestTimeout(url, GET_TIMEOUT_MS, async (signal) => {
+    if (signal.aborted) throw new Error("请求已取消");
+    const resp = await fetch(url, { headers: authHeaders(requestToken), signal });
+    if (!resp.ok) {
+      const payload = await resp.json().catch(() => null);
+      if (resp.status === 401) notifyAuthExpired(requestToken);
+      throw new ApiError(resp.status, payload?.detail, requestFailedMessage(resp.status), retryAfterSeconds(resp));
+    }
+    const blob = await resp.blob();
+    const filename = downloadFilename(resp.headers.get("Content-Disposition"), fallbackFilename);
+    return { blob, filename };
+  }, callerSignal);
+}
+
 async function post<T>(url: string, body?: unknown, method = "POST", callerSignal?: AbortSignal): Promise<T> {
   const requestToken = getActiveAuthToken();
   const encoded = body === undefined ? undefined : JSON.stringify(body);
@@ -310,6 +336,23 @@ export const api = {
         countries: options.countries?.join(","),
       }),
     ),
+  /** Observed OECD ICIO industry pre/post change trends (2016–2020, read-only). */
+  industryTrends: (
+    params: {
+      country: string;
+      metric: import("./types").ObservedIndustryMetric;
+      postWindow: import("./types").ObservedPostWindow;
+    },
+    signal?: AbortSignal,
+  ) =>
+    get<import("./types").ObservedIndustryTrendsResponse>(
+      withQuery("/api/indicators/industry-trends", {
+        country: params.country,
+        metric: params.metric,
+        post_window: params.postWindow,
+      }),
+      signal,
+    ),
   network: (year: number) => getOnce<import("./types").NetworkData>(`/api/viz/network/${year}`),
   shockEvents: () =>
     get<{ events: import("./types").ShockEvent[]; disclaimer: string; source_disclosure: string }>("/api/shocks/events"),
@@ -319,6 +362,13 @@ export const api = {
     ),
   teachingGroups: () => getOnce<import("./types").TeachingGroupsResponse>("/api/regression/teaching-groups"),
   teachingCountries: () => getOnce<import("./types").TeachingCountriesResponse>("/api/regression/teaching-countries"),
+  teachingIndustries: (country?: string, signal?: AbortSignal) =>
+    country
+      ? get<import("./types").TeachingIndustriesResponse>(
+        withQuery("/api/regression/teaching-industries", { country }),
+        signal,
+      )
+      : getOnce<import("./types").TeachingIndustriesResponse>("/api/regression/teaching-industries"),
   teachingOverview: () => getOnce<import("./types").TeachingOverviewResponse>("/api/regression/teaching-overview"),
   teachingSeries: (countries: string[], industry: string) =>
     get<import("./types").TeachingPanelResponse>(
@@ -392,6 +442,22 @@ export const api = {
     updateClass: (id: number, body: { name?: string; is_active?: boolean }) =>
       post<Omit<import("./types").ClassGroup, "student_count">>(`/api/classroom/classes/${id}`, body),
     students: () => get<{ students: import("./types").StudentRow[] }>("/api/classroom/students"),
+    exportStudentsCsv: (params: import("./types").StudentExportParams = {}, signal?: AbortSignal) =>
+      getBlob(
+        withQuery("/api/classroom/students/export", {
+          term_id: params.term_id,
+          class_id: params.class_id,
+          q: params.q,
+          status: params.status && params.status !== "all" ? params.status : undefined,
+          step_missing: params.step_missing,
+        }),
+        "学生进度与成绩.csv",
+        signal,
+      ),
+    studentProgress: (accountId: number) =>
+      get<import("./types").StudentProgressDetail>(`/api/classroom/students/${accountId}/progress`),
+    batchEnrollment: (body: { account_ids: number[]; term_id: number; class_id: number | null }) =>
+      post<import("./types").BatchEnrollmentResponse>("/api/classroom/students/batch-enrollment", body),
     createStudentBatch: (body: { class_id: number; students: { username: string; display_name: string; password: string }[]; preview: boolean }) =>
       post<{ existing: string[]; created: number }>("/api/classroom/students/batch", body),
     createStudent: (body: {

@@ -190,3 +190,31 @@ test("the defaults read as such whoever saved them last", () => {
   expect(quizStepStatus({ is_default: true, updated_at: "2026-10-16T06:05:00+00:00", updated_by: "teacher" })).toEqual({ badge: "默认题目", detail: "默认题目" });
   expect(quizStepStatus({ is_default: false, updated_at: "2026-10-16T06:05:00+00:00", updated_by: null }).detail).toMatch(/^已自定义（教师 /);
 });
+
+test("displays customized summary bar and stage groupings across steps", async () => {
+  const stored: TeacherQuizBank = {
+    revision: 2,
+    steps: [1, 2, 6, 10].map((step) => ({
+      step,
+      title: `步骤${step}`,
+      version: "v1",
+      questions: [structuredClone(question)],
+      defaults: [structuredClone(question)],
+      is_default: step !== 2,
+      updated_at: step === 2 ? "2026-10-16T06:05:00+00:00" : null,
+      updated_by: step === 2 ? "teacher" : null,
+    })),
+  };
+  const load = spyOn(api.classroom, "quizBank").mockResolvedValue(stored);
+  try {
+    const { container } = render(<TeacherReviewGuardProvider><QuizzesTab /></TeacherReviewGuardProvider>);
+    await screen.findByLabelText("题干（最多 500 字）");
+    expect(container.querySelector(".quiz-summary-bar")?.textContent).toBe("当前题库：已自定义 1 / 4 步 · 共 4 道题");
+    expect(screen.getByText("一 · 数据接入")).toBeTruthy();
+    expect(screen.getByText("二 · 指标计算")).toBeTruthy();
+    expect(screen.getByText("三 · 图表比较")).toBeTruthy();
+    expect(screen.getByText("四 · 关税回归")).toBeTruthy();
+  } finally {
+    load.mockRestore();
+  }
+});

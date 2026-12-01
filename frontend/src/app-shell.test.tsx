@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
-import { CourseSidebar, NarrowWindowNotice, StepFooter, StepHeader, StudentTopbar } from "./app-shell";
-import { SYSTEM_NAME, SYSTEM_SHORT_NAME } from "./product-copy";
+import { CourseSidebar, CourseStageStepper, NarrowWindowNotice, stageTargetStep, StepFooter, StepHeader, StudentTopbar } from "./app-shell";
+import { SYSTEM_NAME } from "./product-copy";
 import type { StepsResponse } from "./types";
 
 afterEach(cleanup);
@@ -173,13 +173,62 @@ test("the narrow-window notice says what to do in one line", () => {
   expect(screen.getByRole("note").textContent).toBe("窗口较窄：请左右滚动，或放宽窗口、缩小浏览器缩放");
 });
 
-test("student topbar exposes the full system name with a compact variant for narrow widths", () => {
+test("student topbar always displays the full system name without an abbreviated short variant", () => {
   const ref = { current: null };
   const { container } = render(<StudentTopbar user={{ username: "student01", name: "学生", role: "student" }} meta={null}
     introTriggerRef={ref} passwordTriggerRef={ref} onShowIntro={() => {}} onRequestPasswordChange={() => {}} onLogout={() => {}} />);
   const heading = screen.getByRole("heading", { level: 1, name: SYSTEM_NAME });
+  expect(heading.textContent).toBe(SYSTEM_NAME);
   expect(heading.getAttribute("title")).toBe(SYSTEM_NAME);
-  expect(container.querySelector(".brand-name-full")?.textContent).toBe(SYSTEM_NAME);
-  expect(container.querySelector(".brand-name-short")?.textContent).toBe(SYSTEM_SHORT_NAME);
+  expect(container.querySelector(".brand-name-short")).toBeNull();
   expect(screen.getByRole("img", { name: SYSTEM_NAME })).toBeTruthy();
+});
+
+test("5-stage horizontal guidance bar tracks per-stage progress and jumps to the first unfinished step", () => {
+  const fiveStageData: StepsResponse = {
+    stages: { "1": "数据接入", "2": "指标计算", "3": "图表比较", "4": "关税回归", "5": "实验报告" },
+    steps: Array.from({ length: 15 }, (_, index) => {
+      const n = index + 1;
+      const stage = n === 1 ? 1 : n <= 5 ? 2 : n <= 9 ? 3 : n <= 14 ? 4 : 5;
+      return {
+        n, stage, lab: n === 15 ? "rep" as const : "ind" as const, status: "done" as const,
+        title: `步骤${n}`, goal: "", tasks: ["一", "二", "三"], concept: "", tip: "", deps: [],
+        handoff: { input: "", action: "", output: "" },
+      };
+    }),
+  };
+  const jumped: number[] = [];
+  // Stage 1 done (step 1); Stage 2 has step 2 done, step 3 quiz passed but material missing, steps 4-5 incomplete.
+  render(
+    <CourseStageStepper
+      stepsData={fiveStageData}
+      current={2}
+      completedSteps={new Set([1, 2, 3])}
+      materialGate={[{ step: 3, title: "步骤3", missing: ["记录"] }]}
+      onNavigate={(n) => { jumped.push(n); }}
+    />,
+  );
+  const nav = screen.getByRole("navigation", { name: "实验五阶段进度引导" });
+  const buttons = [...nav.querySelectorAll<HTMLButtonElement>("button")];
+  expect(buttons).toHaveLength(5);
+  expect(buttons[0].className).toContain("stage-stepper-btn--done");
+  expect(buttons[0].textContent).toContain("1/1");
+  expect(buttons[1].getAttribute("aria-current")).toBe("step");
+  expect(buttons[1].className).toContain("stage-stepper-btn--active");
+  expect(buttons[1].textContent).toContain("1/4");
+  expect(buttons[2].className).toContain("stage-stepper-btn--future");
+  expect(buttons[2].textContent).toContain("0/4");
+
+  // Stage 1 (all done) jumps to its first step (1); Stage 2 jumps to step 3 (quiz passed, material missing); Stage 4 jumps to step 10.
+  buttons[0].click();
+  buttons[1].click();
+  buttons[3].click();
+  expect(jumped).toEqual([1, 3, 10]);
+
+  expect(stageTargetStep(
+    fiveStageData.steps.filter((s) => s.stage === 2),
+    new Set([2, 3, 4, 5]),
+    null,
+    1,
+  )).toBe(2);
 });

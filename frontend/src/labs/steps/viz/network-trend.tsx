@@ -17,6 +17,7 @@ import { COMPARISON_LETTERS, DEFAULT_MARK, defaultComparison, defaultEntities, d
 import { ScopeCard } from "./scope-card";
 import { NetworkRanking, networkRanking, networkValue } from "./network-ranking";
 import { unitText } from "../../../format";
+import { showToast } from "../../../toast";
 
 const COMMON_METRICS = ["weighted degree", "weighted indegree", "weighted outdegree", HEAT_EVIDENCE_METRIC];
 
@@ -58,7 +59,7 @@ export function NetworkTrend({ meta, schema, initialCountry, initialCountries = 
   /** Step-specific views that live beside the two recording views (they never record material). */
   extraLenses?: { key: string; label: string }[];
   /** Exploration views share this component's year, so every view and the scope line agree. */
-  renderExtra?: (key: string, countries: string[], year: number, onYear: (year: number) => void) => ReactNode;
+  renderExtra?: (key: string, countries: string[], year: number, onYear: (year: number) => void, onToggleCountry: (country: string) => void) => ReactNode;
   /** The full-indicator table, folded into the 行业排名 view. */
   renderTable?: (year: number, onYear: (year: number) => void) => ReactNode;
 }) {
@@ -128,6 +129,26 @@ export function NetworkTrend({ meta, schema, initialCountry, initialCountries = 
   const label = schema?.fields[metric]?.label ?? (metric === "weighted degree" ? "加权总度" : metric);
   const unit = metric.startsWith("weighted ") ? "百万美元" : metric === HEAT_EVIDENCE_METRIC ? "未归一化介数" : ["degree", "indegree", "outdegree"].includes(metric) ? "连接数" : metric === "Eccentricity" ? "路径长度" : "无量纲";
   const selected = [first, ...others.filter((country, index, all) => country !== first && all.indexOf(country) === index)].slice(0, MAX_ENTITIES);
+  /** Click-to-compare toggle from exploration views (pure browsing state, never records material). */
+  const toggleCompareCountry = (country: string) => {
+    if (!countries.includes(country)) return;
+    if (country === first) {
+      showToast(`${countryLabel(country)} 是当前国家 A，可在上方“国家 A”下拉框更换`, "info");
+      return;
+    }
+    if (others.includes(country)) {
+      changeOthers(others.filter((item) => item !== country));
+      showToast(`已移出对比：${countryLabel(country)}`, "info");
+      return;
+    }
+    if (selected.length >= MAX_ENTITIES) {
+      showToast(`最多同时对比 ${MAX_ENTITIES} 个国家，请先移出一个已选国家`, "info");
+      return;
+    }
+    const next = [...others, country];
+    changeOthers(next);
+    showToast(`已加入对比：${countryLabel(country)}（当前 ${1 + next.length}/${MAX_ENTITIES} 国）`, "info");
+  };
   // Every change of what is on screen is kept as browsing state, recorded or not (see `onBrowse`).
   const browseNow: NetworkBrowse = { countries: selected, view, industry, metric: pickedMetric, year };
   const browseKey = JSON.stringify(browseNow);
@@ -309,7 +330,7 @@ export function NetworkTrend({ meta, schema, initialCountry, initialCountries = 
       />
       <p className="muted">全球中位数{view === "trend" ? "、区间" : ""}和排名暂未显示；当前国家的有效读数仍可查看{canRecord ? "和记录" : ""}。</p>
     </div>}
-    {!recordable && view !== "flows" ? renderExtra?.(view, selected, year, setYear) : query.status !== "success" ? <AsyncStateMessage status={query.status} error={query.error} loadingLabel="正在加载历年行业指标…" onRetry={query.retry} /> : view === "flows" ? (
+    {!recordable && view !== "flows" ? renderExtra?.(view, selected, year, setYear, toggleCompareCountry) : query.status !== "success" ? <AsyncStateMessage status={query.status} error={query.error} loadingLabel="正在加载历年行业指标…" onRetry={query.retry} /> : view === "flows" ? (
       <Fragment key={chartKey}>
       {selected.length > 1 && <p className="muted">所选国家共用金额刻度，相同条长表示相同的买入或卖出金额。</p>}
       {/* The butterfly needs about 440px for readable bars: two panels share a row only when each gets that. */}

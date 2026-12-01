@@ -257,7 +257,12 @@ export function ModelComparisonChart({ columns, outcome }: { columns: TableColum
   </section>;
 }
 
-export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse, baselines, state, reportCustomResults, reportOutdated = false }: {
+export interface WorkbenchPresetTrigger {
+  id: number;
+  spec: ModelSpec;
+}
+
+export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse, baselines, state, reportCustomResults, reportOutdated = false, presetTrigger = null }: {
   stepNumber: number;
   outcome: RegressionOutcome;
   /** The course default model on this step's Y: the first column of the regression table. */
@@ -268,6 +273,8 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   /** The model experiments the current report printed (its provenance). */
   reportCustomResults?: ReportedCustomResult[];
   reportOutdated?: boolean;
+  /** One-shot trigger from an external preset strip: opens & runs the requested spec once per unique id. */
+  presetTrigger?: WorkbenchPresetTrigger | null;
 }) {
   const optionsQuery = useAsync<WorkbenchOptions>(() => api.regressionOptions(), ["regression-options"]);
   const options = optionsQuery.status === "success" ? optionsQuery.data ?? null : null;
@@ -353,8 +360,23 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   // Every hook stays above the early returns below (the options load after the first render).
   const reportBoxRef = useRef<HTMLElement | null>(null);
   const statusRef = useRef<HTMLDivElement | null>(null);
+  const lastHandledTriggerId = useRef<number | null>(null);
+  const runPresetRef = useRef<((model: ModelSpec) => void) | null>(null);
   // Leaving the step (or the page) stops a calculation still running; its answer would land nowhere.
   useEffect(() => () => controller.current?.abort(), []);
+  // One-shot external preset trigger (e.g. QuickPresetStrip): deferred via 0ms timer with cleanup so
+  // React 19 StrictMode mount/cleanup/remount never double-fires or aborts the triggered request.
+  useEffect(() => {
+    if (!presetTrigger || !options || !defaultForY || running) return;
+    if (lastHandledTriggerId.current === presetTrigger.id) return;
+    const { id, spec: triggerSpec } = presetTrigger;
+    const timer = window.setTimeout(() => {
+      if (lastHandledTriggerId.current === id) return;
+      lastHandledTriggerId.current = id;
+      runPresetRef.current?.(triggerSpec);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [presetTrigger, options, defaultForY, running]);
 
   if (optionsQuery.status === "error") {
     return <div className="error-box" role="alert">可选的设定没有加载成功：{optionsQuery.error}<button type="button" className="secondary" onClick={optionsQuery.retry}>重试</button></div>;
@@ -436,6 +458,7 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
     changeSpec(model);
     void run(model);
   };
+  runPresetRef.current = runPreset;
 
   // The model computed last, in its own column unless the default column already shows it; after the form changed
   // it stays there (as the stale message says), named as computed before the change.

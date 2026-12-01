@@ -124,3 +124,41 @@ test("a teacher still on the deployment's initial password is asked to change it
     spies.forEach((spy) => spy.mockRestore());
   }
 });
+
+test("教学概览 is first in navigation while 学生与进度 remains the default landing tab, and overview jumps filter students", async () => {
+  const semester: AcademicSemester = {
+    id: 3, name: "2026 秋", is_active: true, created_at: "2026-09-01T00:00:00Z", student_count: 1,
+    classes: [{ id: 7, term_id: 3, name: "国贸1班", is_active: true, created_at: "2026-09-01T00:00:00Z", student_count: 1 }],
+  };
+  const students: StudentRow[] = [
+    { ...row, id: 1, username: "s1", display_name: "甲同学", verified_completed_count: 2, verified_completed_steps: [1, 2], enrollments: [{ term_id: 3, term_name: "2026 秋", class_id: 7, class_name: "国贸1班" }] },
+    { ...row, id: 2, username: "s2", display_name: "乙同学", verified_completed_count: 0, verified_completed_steps: [], enrollments: [] },
+  ];
+  const spies = [
+    mockReports([]),
+    spyOn(api.classroom, "students").mockResolvedValue({ students }),
+    spyOn(api.classroom, "semesters").mockResolvedValue({ semesters: [semester] }),
+    spyOn(api, "steps").mockResolvedValue({ stages: {}, steps: [] }),
+  ];
+  try {
+    render(<TeacherReviewGuardProvider><TeacherDashboard user={teacher} /></TeacherReviewGuardProvider>);
+    // Default landing tab stays 学生与进度 (preserves smoke test flow)
+    await waitFor(() => expect(document.title).toBe(teacherDocumentTitle("students")));
+    const navButtons = [...document.querySelectorAll(".teacher-nav button")].map((el) => el.textContent ?? "");
+    expect(navButtons[0]).toContain("教学概览");
+    expect(navButtons).toHaveLength(5);
+    expect(navButtons.some((label) => label.includes("学生与进度"))).toBe(true);
+
+    // Switch to 教学概览 and drill down into 国贸1班
+    fireEvent.click(screen.getByRole("button", { name: /^教学概览/ }));
+    expect(document.title).toBe(teacherDocumentTitle("overview"));
+    fireEvent.click(await screen.findByRole("button", { name: "国贸1班" }));
+    await waitFor(() => expect(document.title).toBe(teacherDocumentTitle("students")));
+    expect((screen.getByLabelText("筛选学期") as HTMLSelectElement).value).toBe("3");
+    expect((screen.getByLabelText("筛选班级") as HTMLSelectElement).value).toBe("7");
+    expect(screen.getByText("甲同学")).toBeTruthy();
+    expect(screen.queryByText("乙同学")).toBeNull();
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+  }
+});

@@ -297,7 +297,7 @@ def build(session: dict[str, Any], student: str, *, quiz_bank: dict[str, Any] | 
     body_disclosures = [line for line in disclosures if line not in macro_control_lines]
     scenario, teaching_examples = _teaching_scenario(session)
     lines = [
-        "# GVC 指标与关税实验报告",
+        "# 基于全球生产网络的国际供应链冲击虚拟仿真实验报告",
         "",
         f"学生：{_safe(student)}",
         "",

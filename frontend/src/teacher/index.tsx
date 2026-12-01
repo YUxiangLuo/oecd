@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAsync } from "../labs/shared";
 import { SYSTEM_NAME } from "../product-copy";
-import type { AuthUser } from "../types";
+import type { AuthUser, StudentStatusFilter } from "../types";
+import { OverviewTab } from "./overview";
 import { ReportsTab } from "./reports";
 import { QuizzesTab } from "./quizzes";
 import { SemestersTab } from "./semesters";
@@ -12,6 +13,7 @@ import { useRefetchOnVisible } from "./ui";
 
 /** Line icons drawn like the student sidebar's (24-unit box, 1.6 stroke in the text colour), not emoji. */
 const NAV_ICONS = {
+  overview: <><path d="M4 19h16M7 16v-5M12 16V7M17 16v-8" /></>,
   quizzes: <><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h3" /></>,
   semesters: <><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
   students: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M16 14.2c2.3.1 3.9 1.7 4.5 4.3" /></>,
@@ -19,6 +21,7 @@ const NAV_ICONS = {
 } as const;
 
 const NAV = [
+  { key: "overview", label: "教学概览", sub: "进度与成绩统计" },
   { key: "quizzes", label: "理解题配置", sub: "系统统一题库" },
   { key: "semesters", label: "学期与班级", sub: "建学期、分班" },
   { key: "students", label: "学生与进度", sub: "账号与进度" },
@@ -76,6 +79,25 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
     document.title = teacherDocumentTitle(tab);
   }, [tab]);
 
+  const [, setStudentView] = studentView;
+  const openStudentsWithFilter = (filter: {
+    semesterId?: number | null;
+    classId?: number | null;
+    statusFilter?: StudentStatusFilter;
+    stepMissing?: number | null;
+  }) => {
+    setStudentView((current) => ({
+      ...current,
+      query: "",
+      semesterId: filter.semesterId !== undefined ? filter.semesterId : current.semesterId,
+      classId: filter.classId !== undefined ? filter.classId : current.classId,
+      statusFilter: filter.statusFilter ?? "all",
+      stepMissing: filter.stepMissing !== undefined ? filter.stepMissing : null,
+    }));
+    setReportRequest(null);
+    setTab("students");
+  };
+
   return (
     <div className="teacher-layout">
       <nav className="teacher-nav" aria-label="教师工作台主导航">
@@ -105,9 +127,10 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
         <div ref={headerRef} className="dash-header">
           <div>
             <h2 ref={headingRef} tabIndex={-1}>{NAV.find((item) => item.key === tab)!.label}</h2>
-            <p>{tab === "semesters" ? "新建学期和班级，管理学生分班"
-              : tab === "students" ? "创建账号、分配班级并查看学生已完成的步骤"
-                : tab === "quizzes" ? "配置步骤 1–14 的系统统一理解题" : "评阅学生提交的实验报告"}</p>
+            <p>{tab === "overview" ? "查看 15 步完成漏斗、成绩分布与班级进度对比"
+              : tab === "semesters" ? "新建学期和班级，管理学生分班"
+                : tab === "students" ? "创建账号、分配班级并查看学生已完成的步骤"
+                  : tab === "quizzes" ? "配置步骤 1–14 的系统统一理解题" : "评阅学生提交的实验报告"}</p>
           </div>
         </div>
         <div className="teacher-content">
@@ -115,7 +138,14 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
             <span>{INITIAL_PASSWORD_HINT}</span>
             <button type="button" className="sm" onClick={onChangePassword}>立即修改密码</button>
           </div>}
-          {tab === "quizzes" ? <QuizzesTab /> : tab === "semesters" ? <SemestersTab /> : tab === "students" ? (
+          {tab === "overview" ? (
+            <OverviewTab
+              onInspectStudents={openStudentsWithFilter}
+              onGoToReports={() => { setReportRequest(null); setTab("reports"); }}
+            />
+          ) : tab === "quizzes" ? <QuizzesTab /> : tab === "semesters" ? (
+            <SemestersTab onViewStudents={(semesterId, classId) => openStudentsWithFilter({ semesterId, classId, statusFilter: "all", stepMissing: null })} />
+          ) : tab === "students" ? (
             <StudentsTab viewState={studentView} onOpenReport={(accountId, queue) => { setReportRequest({ accountId, queue }); setTab("reports"); }}
               onGoToSemesters={() => setTab("semesters")} onRefresh={() => setReviewBump((value) => value + 1)} />
           ) : (

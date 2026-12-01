@@ -204,7 +204,7 @@ test.each(["current", "offline"])("graded PDF carries score, feedback and report
   const view = render(<ReportLab {...p} report={graded} />);
   expect(view.container.querySelector(".report-print-grade")?.textContent).toContain("教师评语：证据链完整");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 PDF" })); });
-  await waitFor(() => expect(titles).toEqual(["实验报告 · 演示学生 05 · 2026-10-09"]));
+  await waitFor(() => expect(titles).toEqual(["基于全球生产网络的国际供应链冲击虚拟仿真实验报告 · 演示学生 05 · 2026-10-09"]));
   act(() => { window.dispatchEvent(new Event("afterprint")); });
   expect(document.title).toBe("步骤 15");
 });

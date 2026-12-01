@@ -25,6 +25,7 @@ from gvcsim.regression.spec import ModelSpec
 from gvcsim.regression.teaching import (
     DISCLAIMER,
     EXCHANGE_RATE_COLUMN,
+    InvalidTeachingCountryError,
     X_LAG_COLUMNS,
     VERSION,
     Y_COLUMNS,
@@ -144,6 +145,23 @@ async def teaching_countries():
     def read() -> dict:
         panel = _read_csv("panel_teaching.csv")
         return service._cached_on_panel(service._COUNTRY_OVERVIEW_CACHE, panel, country_exposure_overview)
+
+    return await concurrency.run_sync(read)
+
+
+@router.get("/api/regression/teaching-industries")
+async def teaching_industries(country: str = Query("", max_length=20)):
+    """Steps 10–14: goods vs services wave trajectories and per-industry pre/post changes on panel_teaching.csv."""
+
+    def read() -> dict:
+        try:
+            return service.teaching_industry_trends(country)
+        except InvalidTeachingCountryError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from None
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
 
     return await concurrency.run_sync(read)
 

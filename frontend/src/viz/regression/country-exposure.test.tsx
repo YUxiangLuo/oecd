@@ -329,4 +329,48 @@ test("a window resize closes the readout, so it never sits off the chart at its 
   expect(view.container.querySelector('[role="status"]')?.textContent).toContain("加拿大");
   act(() => { window.dispatchEvent(new Event("resize")); });
   expect(view.container.querySelector('[role="status"]')?.textContent).toBe("");
+  cleanup();
+});
+
+test("onSelectCountry enables click and Enter/Space selection on both taxed bars and untaxed chips with clear affordance", () => {
+  const selected: string[] = [];
+  const view = render(
+    <CountryExposureChart
+      data={countriesFixture}
+      selectedCountry="CAN"
+      onSelectCountry={(country) => selected.push(country)}
+    />,
+  );
+  try {
+    expect(view.container.querySelector(".country-exposure-note")!.textContent).toContain("点击或按回车切换下方跟踪例子");
+
+    // Taxed bar: click and keyboard Enter
+    const canBar = view.container.querySelector('g.country-exposure-bar[data-country="CAN"]')!;
+    expect(canBar.getAttribute("role")).toBe("button");
+    expect(canBar.getAttribute("aria-pressed")).toBe("true");
+    expect(canBar.classList.contains("is-interactive")).toBe(true);
+    expect(canBar.classList.contains("is-selected")).toBe(true);
+
+    const criBar = view.container.querySelector('g.country-exposure-bar[data-country="CRI"]')!;
+    expect(criBar.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(criBar);
+    expect(selected).toEqual(["CRI"]);
+
+    fireEvent.keyDown(criBar, { key: "Enter" });
+    expect(selected).toEqual(["CRI", "CRI"]);
+
+    // Untaxed chip: click and keyboard Space
+    const autChip = view.container.querySelector('.country-exposure-codes > span[data-country="AUT"]')!;
+    expect(autChip.getAttribute("role")).toBe("button");
+    expect(autChip.classList.contains("country-exposure-chip--interactive")).toBe(true);
+    fireEvent.click(autChip);
+    fireEvent.keyDown(autChip, { key: " " });
+    expect(selected).toEqual(["CRI", "CRI", "AUT", "AUT"]);
+
+    // Hover tooltip includes action hint when interactive
+    fireEvent.mouseMove(criBar, { clientX: 10, clientY: 10 });
+    expect(view.container.querySelector(".hover-tip")?.textContent).toContain("点击设为下方例子");
+  } finally {
+    cleanup();
+  }
 });

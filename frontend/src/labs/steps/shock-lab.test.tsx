@@ -3,7 +3,7 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "../../api";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Meta, Step, TeachingCountriesResponse } from "../../types";
+import type { Meta, ObservedIndustryTrendsResponse, Step, TeachingCountriesResponse, TeachingIndustriesResponse } from "../../types";
 import { exampleWasChosen, representativeRow, ShockLab, stepTenGapNote, workedNumbers } from "./shock-lab";
 import { SHOCK_ARTIFACT_CONTRACT_VERSION } from "./shock/shock-contract";
 
@@ -31,10 +31,167 @@ const countriesOverview: TeachingCountriesResponse = {
   taxed_countries: 3, untaxed_countries: 2, entities: 210,
   countries: [countryRow("CAN", 0.143), countryRow("CRI", 0.0782), countryRow("BRN", 0.0142), countryRow("AUT", 0), countryRow("MEX", 0, 43)],
 };
-// Every test that renders the page gets the overview; a test that needs another answer re-mocks it.
+const observedTrendsFixture: ObservedIndustryTrendsResponse = {
+  data_kind: "observed_oecd_icio",
+  disclaimer: "OECD ICIO 真实观测（2016–2020）：仅作描述性历史参照，非因果估计。",
+  country: "CHN",
+  scope: "country",
+  metric: "export_exposure_usa",
+  metric_label: "对美出口依赖度（对美出口 / 行业总出口）",
+  unit: "%",
+  delta_unit: "pp",
+  years: [2016, 2017, 2018, 2019, 2020],
+  pre_years: [2016, 2017],
+  post_years: [2018, 2019],
+  post_window: "pre_covid",
+  pre_covid_supported: true,
+  covid_year: 2020,
+  included_country_count: 1,
+  excluded_countries: ["ROW"],
+  unavailable_reason: null,
+  default_trend_industries: ["C26", "C29"],
+  summary: {
+    goods_pre: 0.18,
+    goods_post: 0.15,
+    goods_delta: -0.03,
+    goods_pct_change: -0.167,
+    services_pre: 0.08,
+    services_post: 0.085,
+    services_delta: 0.005,
+    services_pct_change: 0.0625,
+    valid_industries: 2,
+    excluded_industries: 0,
+    negative_sva_count: 0,
+    negative_sva_notes: [],
+  },
+  industries: [
+    {
+      industry: "C26",
+      group: "goods",
+      pre_mean: 0.25,
+      post_mean: 0.20,
+      delta: -0.05,
+      pct_change: -0.2,
+      rank_value: -0.05,
+      series: [
+        { year: 2016, value: 0.25 },
+        { year: 2017, value: 0.25 },
+        { year: 2018, value: 0.21 },
+        { year: 2019, value: 0.19 },
+        { year: 2020, value: 0.18 },
+      ],
+      has_negative_sva: false,
+      excluded_reason: null,
+    },
+    {
+      industry: "C29",
+      group: "goods",
+      pre_mean: 0.14,
+      post_mean: 0.12,
+      delta: -0.02,
+      pct_change: -0.143,
+      rank_value: -0.02,
+      series: [
+        { year: 2016, value: 0.14 },
+        { year: 2017, value: 0.14 },
+        { year: 2018, value: 0.125 },
+        { year: 2019, value: 0.115 },
+        { year: 2020, value: 0.11 },
+      ],
+      has_negative_sva: false,
+      excluded_reason: null,
+    },
+  ],
+};
+
+const teachingIndustriesFixture: TeachingIndustriesResponse = {
+  version: "step10-tariff-teaching-v13",
+  data_kind: "simulated_teaching_v13",
+  disclaimer: "课程教学模拟数据（v13），仅用于对照模型机制。",
+  generated_data_note: "四项被解释变量由课程生成，不是真实统计。",
+  country: null,
+  country_wave: null,
+  country_taxed: null,
+  country_start_year: null,
+  industry_scope: "taxed_countries",
+  years: [2016, 2017, 2018, 2019, 2020],
+  pre_years: [2016, 2017],
+  post_years: [2018, 2019, 2020],
+  policy_year: 2018,
+  policy_years: [2018, 2019],
+  excluded_note: "不含美国与 ROW。",
+  sample: {
+    countries: 5,
+    taxed_countries: 3,
+    untaxed_countries: 2,
+    first_wave_countries: 3,
+    second_wave_countries: 0,
+    industries: 2,
+    goods_industries: 2,
+    services_industries: 0,
+  },
+  outcome_meta: {
+    trade: { key: "trade", label: "外国增加值项占比", kind: "share", unit: "%" },
+    production: { key: "production", label: "复杂 GVC 占比", kind: "share", unit: "%" },
+    length: { key: "length", label: "前向 GVC 段长度", kind: "length", unit: "长度单位" },
+    network: { key: "network", label: "网络中心性", kind: "score", unit: "模拟分数单位" },
+  },
+  summary: {
+    trade: { goods_delta_post: -0.01, services_delta_post: 0, goods_minus_services_post: -0.01, goods_delta_last: -0.012, services_delta_last: 0, goods_minus_services_last: -0.012 },
+    production: { goods_delta_post: -0.01, services_delta_post: 0, goods_minus_services_post: -0.01, goods_delta_last: -0.012, services_delta_last: 0, goods_minus_services_last: -0.012 },
+    length: { goods_delta_post: -0.05, services_delta_post: 0, goods_minus_services_post: -0.05, goods_delta_last: -0.06, services_delta_last: 0, goods_minus_services_last: -0.06 },
+    network: { goods_delta_post: -0.02, services_delta_post: 0, goods_minus_services_post: -0.02, goods_delta_last: -0.03, services_delta_last: 0, goods_minus_services_last: -0.03 },
+  },
+  sector_group_trends: {
+    trade: {},
+    production: {},
+    length: {},
+    network: {},
+  },
+  industries: [
+    {
+      industry: "C29",
+      group: "goods",
+      n_countries: 3,
+      mean_w: 0.36,
+      mean_x_last: 0.09,
+      outcomes: {
+        trade: { pre_mean: 0.25, post_mean: 0.23, last_value: 0.22, delta_post: -0.02, delta_last: -0.03, series: [] },
+        production: { pre_mean: 0.15, post_mean: 0.14, last_value: 0.13, delta_post: -0.01, delta_last: -0.02, series: [] },
+        length: { pre_mean: 4.1, post_mean: 4.0, last_value: 3.9, delta_post: -0.1, delta_last: -0.2, series: [] },
+        network: { pre_mean: 1.0, post_mean: 0.96, last_value: 0.94, delta_post: -0.04, delta_last: -0.06, series: [] },
+      },
+    },
+    {
+      industry: "C26",
+      group: "goods",
+      n_countries: 3,
+      mean_w: 0.28,
+      mean_x_last: 0.07,
+      outcomes: {
+        trade: { pre_mean: 0.30, post_mean: 0.285, last_value: 0.28, delta_post: -0.015, delta_last: -0.02, series: [] },
+        production: { pre_mean: 0.18, post_mean: 0.17, last_value: 0.165, delta_post: -0.01, delta_last: -0.015, series: [] },
+        length: { pre_mean: 4.3, post_mean: 4.22, last_value: 4.18, delta_post: -0.08, delta_last: -0.12, series: [] },
+        network: { pre_mean: 1.1, post_mean: 1.07, last_value: 1.05, delta_post: -0.03, delta_last: -0.05, series: [] },
+      },
+    },
+  ],
+};
+
+// Every test that renders the page gets the overview & real-world trends; a test that needs another answer re-mocks them.
 let countriesSpy: Mock<typeof api.teachingCountries>;
-beforeEach(() => { countriesSpy = spyOn(api, "teachingCountries").mockResolvedValue(countriesOverview); });
-afterEach(() => { countriesSpy.mockRestore(); });
+let trendsSpy: Mock<typeof api.industryTrends>;
+let teachingIndustriesSpy: Mock<typeof api.teachingIndustries>;
+beforeEach(() => {
+  countriesSpy = spyOn(api, "teachingCountries").mockResolvedValue(countriesOverview);
+  trendsSpy = spyOn(api, "industryTrends").mockResolvedValue(observedTrendsFixture);
+  teachingIndustriesSpy = spyOn(api, "teachingIndustries").mockResolvedValue(teachingIndustriesFixture);
+});
+afterEach(() => {
+  countriesSpy.mockRestore();
+  trendsSpy.mockRestore();
+  teachingIndustriesSpy.mockRestore();
+});
 
 test("step 10 uses the dedicated teaching tariff panel independently of the old shock contract", () => {
   const meta: Meta = {
@@ -508,12 +665,12 @@ test("step 10 reads top to bottom: the tariff, X on one example, the controls, t
   await waitFor(() => expect(document.querySelector(".teaching-tiles")).not.toBeNull());
   await waitFor(() => expect(document.querySelector(".country-exposure")).not.toBeNull());
   const cards = [...document.querySelectorAll(".shock-workbench > section")];
-  expect(cards.map((card) => card.querySelector(".reg-section-step")!.textContent)).toEqual(["课程模拟情景", "关税暴露 X", "控制变量", "各国的关税暴露"]);
+  expect(cards.map((card) => card.querySelector(".reg-section-step")!.textContent)).toEqual(["课程模拟情景", "关税暴露 X", "控制变量", "各国的关税暴露", "真实世界对照"]);
   expect(cards.map((card) => card.querySelector("h3")!.textContent)).toEqual([
-    "美国对哪些国家加征关税？", "X = 对美出口份额 w × 加征税率 τ", "回归还控制汇率变动、GDP 对数和贸易开放度", "3 个被加税国家的 X（从高到低）",
+    "美国对哪些国家加征关税？", "X = 对美出口份额 w × 加征税率 τ", "回归还控制汇率变动、GDP 对数和贸易开放度", "3 个被加税国家的 X（从高到低）", "实际关税变化后，各行业真实走势怎样？",
   ]);
   // Card 1: three tiles (the imposer is in the sentence, not a tile), then one sentence on how the list was made.
-  const [tariff, variables, controls, ranking] = cards;
+  const [tariff, variables, controls, ranking, realWorld] = cards;
   const tiles = [...tariff.querySelectorAll(".teaching-tiles li")].map((tile) => tile.textContent);
   expect(tiles).toEqual(["3 国被加税，2018 年起（对美货物顺差 ≥ 10 亿美元）", "2 国未被加税，X 始终为 0", "25%只对货物（农业、采矿业、制造业）征收，加税前为 0"]);
   expect(tariff.querySelector(".teaching-tiles li.imposer")).toBeNull();
@@ -539,12 +696,13 @@ test("step 10 reads top to bottom: the tariff, X on one example, the controls, t
   const lines = [...ranking.querySelectorAll(".teaching-one-line")].map((line) => line.textContent);
   expect(lines).toEqual(["每条是一个国家 2020 年货物行业的平均 X；先画 X 最高的 15 个，可在图下展开全部。"]);
   expect(ranking.querySelector(".teaching-table-note")!.textContent).toBe("回归样本：5 国的 210 个国家×行业 × 5 年 = 10 条记录，货物和非货物行业都在内。");
-  // The rule is said once, in the tiles; the chart marks no example.
+  // The rule is said once, in the tiles; the interactive ranking notes click-to-select without adding [data-highlight].
   expect(document.querySelector(".country-exposure-rule")).toBeNull();
-  expect(document.querySelector(".country-exposure-note")!.textContent).toBe("悬停或用方向键查看每个国家的 X 与对美货物顺差。");
+  expect(document.querySelector(".country-exposure-note")!.textContent).toContain("悬停或用方向键查看每个国家的 X 与对美货物顺差");
   expect(document.querySelectorAll("[data-highlight]")).toHaveLength(0);
-  // The generated-data note stays as one line at the top; the CAN industry-mean worked card is gone.
-  expect(document.querySelectorAll(".teaching-data-note")).toHaveLength(1);
+  // Card 1 keeps its single generated-data note; Card 5 shows the OECD real-world disclaimer separately.
+  expect(tariff.querySelectorAll(".teaching-data-note")).toHaveLength(1);
+  expect(realWorld.querySelector(".teaching-data-note")!.textContent).toContain("OECD ICIO 真实观测");
   expect(document.querySelector(".teaching-x-card")).toBeNull();
   expect(document.body.textContent).not.toContain("后面四步用它做什么");
   groups.mockRestore();
@@ -552,7 +710,7 @@ test("step 10 reads top to bottom: the tariff, X on one example, the controls, t
   cleanup();
 });
 
-test("the ranking chart stays the same whatever example is chosen: untaxed, the imposer or outside the sample", async () => {
+test("the ranking chart keeps the same ranked bars and widths whatever example is chosen: untaxed, the imposer or outside the sample", async () => {
   const meta: Meta = { years: tenYears, countries: ["CAN", "CHN", "MEX", "USA"], sectors: ["C29", "O"] };
   const groups = tenGroups();
   // MEX is untaxed; the USA has no rows; nobody has rows in O.
@@ -562,10 +720,15 @@ test("the ranking chart stays the same whatever example is chosen: untaxed, the 
   render(<ShockLab meta={meta} step={step} state={tenState(undefined)} />);
   await waitFor(() => expect(document.querySelector(".teaching-example-summary")).not.toBeNull());
   await waitFor(() => expect(document.querySelector(".country-exposure")).not.toBeNull());
-  const chart = () => document.querySelector(".country-exposure")!.innerHTML;
-  const shownChart = chart();
+  const barSnapshot = () =>
+    [...document.querySelectorAll(".country-exposure g.country-exposure-bar")].map((bar) => ({
+      country: bar.getAttribute("data-country"),
+      width: bar.querySelectorAll("rect")[1].getAttribute("width"),
+      fill: bar.querySelectorAll("rect")[1].getAttribute("fill"),
+    }));
+  const shownBars = barSnapshot();
   const unchanged = () => {
-    expect(chart()).toBe(shownChart);
+    expect(barSnapshot()).toEqual(shownBars);
     expect(document.querySelectorAll("[data-highlight]")).toHaveLength(0);
   };
   fireEvent.change(screen.getByRole("combobox", { name: "例子国家" }), { target: { value: "MEX" } });
@@ -1047,6 +1210,89 @@ test("two untaxed countries: no tariff year is marked on X's chart", async () =>
   await waitFor(() => expect(document.querySelector(".teaching-tiles")).not.toBeNull());
   expect(document.querySelector(".teaching-example-hint")!.textContent).toBe("两个国家都未被加税，X 一直为 0；可以把其中一个换成被加税的国家（如加拿大）。");
   expect(document.querySelector("[data-mark-year]")).toBeNull();
+  groups.mockRestore();
+  series.mockRestore();
+  cleanup();
+});
+
+test("Wave 2-B: Step 10 integrates TariffExposureSlider, 3-tab Card 4 (lazy Tab 3 & click-to-select), and Card 5 real OECD trends", async () => {
+  const meta: Meta = {
+    years: tenYears,
+    countries: ["AUT", "CAN", "CHN", "CRI", "MEX", "USA"],
+    sectors: ["C26", "C29", "O"],
+  };
+  const groups = tenGroups();
+  const series = tenSeries((selected, industry) =>
+    selected.flatMap((country) =>
+      tenRows(country, industry, country === "CAN" ? 0.5 : 0.3, country === "CAN" || country === "CRI"),
+    ),
+  );
+  const save = mock(() => {});
+  render(
+    <ShockLab
+      meta={meta}
+      step={step}
+      state={tenState({ compared: ["CAN", "AUT"], teaching_industry: "C29", teaching_example_chosen: true }, save)}
+    />,
+  );
+
+  // 1. Card 2 TariffExposureSlider renders live X = w × τ without triggering session save when τ changes
+  await waitFor(() => expect(document.querySelector(".tariff-exposure-slider")).not.toBeNull());
+  const savesBeforeSlider = save.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "40%" }));
+  expect(document.querySelector(".tes-formula")!.textContent).toContain("50.00% × 40% = 20.00 个百分点");
+  expect(save.mock.calls.length).toBe(savesBeforeSlider);
+
+  // 2. Card 4 3-tab switcher: default Tab 1 (国家排位), Tab 3 NOT fetched yet (lazy!)
+  expect(teachingIndustriesSpy).toHaveBeenCalledTimes(0);
+  const tablist = screen.getByRole("tablist", { name: "各国关税暴露展示视角" });
+  expect(tablist.textContent).toContain("国家排位");
+  expect(tablist.textContent).toContain("地理示意格");
+  expect(tablist.textContent).toContain("行业暴露 X");
+
+  // Click taxed bar CRI in Tab 1 -> updates 例子国家 to CRI
+  const criBar = await waitFor(() => {
+    const el = document.querySelector('g.country-exposure-bar[data-country="CRI"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  fireEvent.click(criBar);
+  expect((screen.getByRole("combobox", { name: "例子国家" }) as HTMLSelectElement).value).toBe("CRI");
+
+  // Click untaxed chip MEX in Tab 1 -> updates 对照国家（可选） to MEX (keeping taxed CRI as 例子国家)
+  const mexChip = document.querySelector('.country-exposure-codes > span[data-country="MEX"]')!;
+  fireEvent.click(mexChip);
+  expect((screen.getByRole("combobox", { name: "例子国家" }) as HTMLSelectElement).value).toBe("CRI");
+  expect((screen.getByRole("combobox", { name: "对照国家（可选）" }) as HTMLSelectElement).value).toBe("MEX");
+
+  // 3. Switch to Tab 2 (地理示意格): renders border-safe EconomyGeoGrid with USA imposer disabled; clicking CAN updates 例子国家
+  fireEvent.click(screen.getByRole("tab", { name: "地理示意格" }));
+  expect(document.body.textContent).toContain("不含国界线，非行政区划地图");
+  expect(document.querySelector('[data-code="USA"]')?.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(document.querySelector('[data-code="CAN"]')!);
+  expect((screen.getByRole("combobox", { name: "例子国家" }) as HTMLSelectElement).value).toBe("CAN");
+  expect(teachingIndustriesSpy).toHaveBeenCalledTimes(0);
+
+  // 4. Switch to Tab 3 (行业暴露 X): lazy-fetches api.teachingIndustries and click-to-selects industry C26
+  fireEvent.click(screen.getByRole("tab", { name: "行业暴露 X" }));
+  await waitFor(() => expect(teachingIndustriesSpy).toHaveBeenCalledTimes(1));
+  const c26Bar = await waitFor(() => {
+    const el = document.querySelector('[data-industry="C26"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  fireEvent.click(c26Bar);
+  expect((screen.getByRole("combobox", { name: "行业" }) as HTMLSelectElement).value).toBe("C26");
+
+  // 5. Card 5 ObservedIndustryTrendsCard fetches real OECD trends for CHN (pre_covid)
+  await waitFor(() =>
+    expect(trendsSpy).toHaveBeenCalledWith(
+      { country: "CHN", metric: "export_exposure_usa", postWindow: "pre_covid" },
+      expect.anything(),
+    ),
+  );
+  expect(document.querySelector(".observed-industry-trends-card")).not.toBeNull();
+
   groups.mockRestore();
   series.mockRestore();
   cleanup();

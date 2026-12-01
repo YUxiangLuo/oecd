@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { ScrollableRegion } from "../../a11y";
 import { niceDomain } from "../nice-ticks";
 import { cjkSpace, formatMetric, stripNegativeZero } from "../../format";
@@ -91,10 +92,12 @@ const RANK_HIGHLIGHT_FILL = CAT[2];
 const REFERENCE_POINT = "#9aa3b5";
 
 /** 任意指标的排序条形图(学生自选指标 + 对象后驱动) */
-export function RankBarChart({ rows, metricKey, label, format, highlight, highlightColors }: {
+export function RankBarChart({ rows, metricKey, label, format, highlight, highlightColors, onSelectEntity }: {
   rows: Row[]; metricKey: string; label: string; format?: string; highlight?: Set<string>;
   /** Each selected economy's series colour, so its bar matches the dot strip and the other charts. */
   highlightColors?: Record<string, string>;
+  /** Optional click/keyboard toggle handler to add or remove an entity from comparison. */
+  onSelectEntity?: (entity: string) => void;
 }) {
   const { wrapRef, Tip, show, hide } = useTip();
   const data = rows
@@ -118,10 +121,24 @@ export function RankBarChart({ rows, metricKey, label, format, highlight, highli
           const entity = rowName(r);
           const display = rowLabel(r);
           const hi = highlight?.has(entity);
+          const tipLines: [string, string][] = [["", display], [label, fmtVal(v, format)]];
+          if (onSelectEntity) tipLines.push(["操作", hi ? "点击移出对比" : "点击加入对比"]);
           return (
             <div key={entity} data-selected={hi ? "true" : undefined}
-              style={{ display: "flex", alignItems: "center", gap: 10 }}
-              onMouseMove={(e) => show(e, [["", display], [label, fmtVal(v, format)]])}
+              className={onSelectEntity ? "rank-bar-row--interactive" : undefined}
+              role={onSelectEntity ? "button" : undefined}
+              tabIndex={onSelectEntity ? 0 : undefined}
+              aria-pressed={onSelectEntity ? Boolean(hi) : undefined}
+              aria-label={onSelectEntity ? `${display}，${label} ${fmtVal(v, format)}，${hi ? "已在对比中，激活可移出" : "激活可加入对比"}` : undefined}
+              style={{ display: "flex", alignItems: "center", gap: 10, ...(onSelectEntity ? { cursor: "pointer" } : {}) }}
+              onClick={onSelectEntity ? () => onSelectEntity(entity) : undefined}
+              onKeyDown={onSelectEntity ? (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelectEntity(entity);
+                }
+              } : undefined}
+              onMouseMove={(e) => show(e, tipLines)}
               onMouseLeave={hide}>
               <span title={display} style={{ width: 132, flexShrink: 0, fontSize: 11.5,
                 color: hi ? (highlightColors ? "#1b1f2b" : RANK_HIGHLIGHT_TEXT) : "#5a6070", fontWeight: hi ? 700 : 400,
@@ -280,7 +297,7 @@ export function placeCornerLabel(
 /** A highlighted economy's path through the years on the scatter (phase 2 定位图 轨迹). */
 export interface ScatterTrail { id: string; label: string; color: string; points: { year: number; x: number; y: number }[] }
 
-export function QuadrantScatter({ rows, referenceRows, xKey, yKey, xLabel, yLabel, xFormat, yFormat, highlight, highlightColors, refMode = "median", quadrantLabels, equalityLine = false, xScale = "linear", trails = [], dataLabel }: {
+export function QuadrantScatter({ rows, referenceRows, xKey, yKey, xLabel, yLabel, xFormat, yFormat, highlight, highlightColors, refMode = "median", quadrantLabels, equalityLine = false, xScale = "linear", trails = [], dataLabel, onSelectEntity }: {
   rows: Row[]; xKey: string; yKey: string; xLabel: string; yLabel: string;
   /** Names the data table when one page draws several of these (one per country), so their names differ. */
   dataLabel?: string;
@@ -294,8 +311,12 @@ export function QuadrantScatter({ rows, referenceRows, xKey, yKey, xLabel, yLabe
   /** Log scale for size-like x metrics (amounts); points with x ≤ 0 are left out. */
   xScale?: "linear" | "log";
   trails?: ScatterTrail[];
+  /** Optional click/keyboard toggle handler to add or remove an entity from comparison. */
+  onSelectEntity?: (entity: string) => void;
 }) {
   const { wrapRef, Tip, show, hide } = useTip();
+  const [focusedEntity, setFocusedEntity] = useState<string | null>(null);
+  const dotRefs = useRef<Record<string, SVGGElement | null>>({});
   const W = 660, H = 400, m = { l: 62, r: 18, t: 14, b: 46 };
   const log = xScale === "log";
   const usable = (row: Row) => finite(row[xKey]) && finite(row[yKey]) && (!log || num(row[xKey]) > 0);
@@ -405,17 +426,55 @@ export function QuadrantScatter({ rows, referenceRows, xKey, yKey, xLabel, yLabe
         {/* A corner label with no clear place gives way: drawn before the points, they and their labels cover it. */}
         {cornerLabels.filter(({ at }) => !at.clear).map(cornerText)}
         {/* Highlighted points are drawn last so ordinary points never cover them. */}
-        {[...pts].sort((a, b) => Number(highlight?.has(a.c) ?? false) - Number(highlight?.has(b.c) ?? false)).map((p) => {
-          const hi = highlight?.has(p.c);
-          return (
-            <g key={p.c}
-              onMouseMove={(e) => show(e, [["", p.label], [xTipLabel, fmtVal(p.x, xFormat)], [yLabel, fmtVal(p.y, yFormat)]])}
-              onMouseLeave={hide} style={{ cursor: "pointer" }}>
-              <circle cx={px(p.x)} cy={py(p.y)} r={hi ? 6 : 4.5}
-                fill={hi ? highlightColors?.[p.c] ?? RANK_HIGHLIGHT_FILL : REFERENCE_POINT} fillOpacity={hi ? 0.95 : 0.7} stroke="#fff" strokeWidth={1} />
-            </g>
-          );
-        })}
+        {(() => {
+          const ordered = [...pts].sort((a, b) => Number(highlight?.has(a.c) ?? false) - Number(highlight?.has(b.c) ?? false));
+          const xOrdered = [...pts].sort((a, b) => a.x - b.x || a.c.localeCompare(b.c));
+          const tabEntity = focusedEntity && pts.some((pt) => pt.c === focusedEntity)
+            ? focusedEntity
+            : ordered.find((pt) => highlight?.has(pt.c))?.c ?? xOrdered[0]?.c ?? null;
+          return ordered.map((p) => {
+            const hi = highlight?.has(p.c);
+            const tipLines: [string, string][] = [["", p.label], [xTipLabel, fmtVal(p.x, xFormat)], [yLabel, fmtVal(p.y, yFormat)]];
+            if (onSelectEntity) tipLines.push(["操作", hi ? "点击移出对比" : "点击加入对比"]);
+            return (
+              <g key={p.c}
+                ref={(node) => { dotRefs.current[p.c] = node; }}
+                data-entity={p.c}
+                role={onSelectEntity ? "button" : undefined}
+                tabIndex={onSelectEntity ? (tabEntity === p.c ? 0 : -1) : undefined}
+                aria-pressed={onSelectEntity ? Boolean(hi) : undefined}
+                aria-label={onSelectEntity ? `${p.label}，${xTipLabel} ${fmtVal(p.x, xFormat)}，${yLabel} ${fmtVal(p.y, yFormat)}，${hi ? "已在对比中" : "加入对比"}` : undefined}
+                onClick={onSelectEntity ? () => { setFocusedEntity(p.c); onSelectEntity(p.c); } : undefined}
+                onFocus={onSelectEntity ? () => setFocusedEntity(p.c) : undefined}
+                onKeyDown={onSelectEntity ? (event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelectEntity(p.c);
+                    return;
+                  }
+                  const idx = xOrdered.findIndex((pt) => pt.c === p.c);
+                  if (idx < 0) return;
+                  let nextIdx: number | null = null;
+                  if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIdx = (idx + 1) % xOrdered.length;
+                  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIdx = (idx - 1 + xOrdered.length) % xOrdered.length;
+                  else if (event.key === "Home") nextIdx = 0;
+                  else if (event.key === "End") nextIdx = xOrdered.length - 1;
+                  if (nextIdx === null) return;
+                  event.preventDefault();
+                  const next = xOrdered[nextIdx].c;
+                  setFocusedEntity(next);
+                  dotRefs.current[next]?.focus();
+                } : undefined}
+                onMouseMove={(e) => show(e, tipLines)}
+                onMouseLeave={hide}
+                style={{ cursor: onSelectEntity ? "pointer" : "default" }}>
+                {onSelectEntity && <circle cx={px(p.x)} cy={py(p.y)} r={9} fill="transparent" />}
+                <circle cx={px(p.x)} cy={py(p.y)} r={hi ? 6 : 4.5}
+                  fill={hi ? highlightColors?.[p.c] ?? RANK_HIGHLIGHT_FILL : REFERENCE_POINT} fillOpacity={hi ? 0.95 : 0.7} stroke="#fff" strokeWidth={1} />
+              </g>
+            );
+          });
+        })()}
         {trails.map((trail) => {
           const points = trail.points.filter((point) => !log || point.x > 0);
           if (points.length < 2) return null;

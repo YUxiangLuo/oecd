@@ -68,6 +68,7 @@ function LabContent({
         meta={meta}
         state={state}
         getStep={getStep}
+        onNavigateStep={onNavigateStep}
         // Same "report needs update" signal as the sidebar and step 15, plus what the report was built from.
         reportCustomResults={report?.provenance.custom_results}
         reportOutdated={Boolean(report) && (sessionUnsynced || sessionSyncing || reportCurrent === false)}

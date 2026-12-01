@@ -963,6 +963,64 @@ export function DbLab({ state, releaseMeta }: { state: StepStateApi<DbStepState>
         )}
       </div>
 
+      {(() => {
+        const supplyC = meta.countries.includes("CHN") ? "CHN" : meta.countries[0] ?? "";
+        const useC = meta.countries.includes("USA") ? "USA" : meta.countries.find((c) => c !== supplyC) ?? supplyC;
+        const targetSector = meta.sectors.includes("C26") ? "C26" : meta.sectors[0] ?? "";
+        if (!supplyC) return null;
+        const zPresetActive =
+          table === "z" &&
+          rowCountry === supplyC &&
+          colCountry === useC &&
+          rowSector === targetSector &&
+          colSector === targetSector;
+        const accPresetActive =
+          table === "accounts" &&
+          rowCountry === supplyC &&
+          rowSector === "";
+        return (
+          <div className="try-chips" role="group" aria-label="试试看快捷切片">
+            <span className="try-chips-label">试试看：</span>
+            {targetSector && useC && (
+              <button
+                type="button"
+                className={`try-chip${zPresetActive ? " on" : ""}`}
+                aria-pressed={zPresetActive}
+                onClick={() => {
+                  setTable("z");
+                  setRowCountry(supplyC);
+                  setColCountry(useC);
+                  setRowSector(targetSector);
+                  setColSector(targetSector);
+                  setPage(1);
+                  setPickedSlice(true);
+                }}
+              >
+                {targetSector === "C26"
+                  ? `看电子跨国投入（${supplyC}→${useC} · C26）`
+                  : `看跨国中间投入（${supplyC}→${useC} · ${targetSector}）`}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`try-chip${accPresetActive ? " on" : ""}`}
+              aria-pressed={accPresetActive}
+              onClick={() => {
+                setTable("accounts");
+                setRowCountry(supplyC);
+                setRowSector("");
+                setColCountry("");
+                setColSector("");
+                setPage(1);
+                setPickedSlice(true);
+              }}
+            >
+              看 {supplyC} 账户项（查 TLS / VA / OUT）
+            </button>
+          </div>
+        );
+      })()}
+
       {sliceError && (
         <div className="error-box async-error" role="alert" style={{ marginBottom: 14 }}>
           <span>{userFacingRequestError(sliceError, "表格数据加载失败")}</span>

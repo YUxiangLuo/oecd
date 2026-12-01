@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { api, ApiError } from "./api";
-import { ColumnDetails, ModelComparisonChart, RegressionModelWorkbench, type WorkbenchStepState } from "./regression-workbench";
+import { ColumnDetails, ModelComparisonChart, RegressionModelWorkbench, type WorkbenchPresetTrigger, type WorkbenchStepState } from "./regression-workbench";
 import { experimentReportChanged } from "./regression-workbench-table";
 import {
   canonicalSpec, coefficientRows, comparisonCsv, designDeviation, designDeviationText, designValueRow, effectiveEffects, equationPreview, experimentLabel, includedBy, omittedSummary, perPointReading,
@@ -333,7 +333,7 @@ const BASELINES: TeachingBaselineOption[] = [
   { key: "DVAex_share", label: "国内增加值出口占比", kind: "share", unit: "", default: false, column: "DVAex_share", source: "" },
 ];
 
-function Harness({ initial, onSave, onView, locked = false, defaultResponse = DEFAULT_RUN, reported, outdated, baselines, conflict = false, staleConflict = false }: {
+function Harness({ initial, onSave, onView, locked = false, defaultResponse = DEFAULT_RUN, reported, outdated, baselines, conflict = false, staleConflict = false, presetTrigger = null }: {
   initial?: WorkbenchStepState; onSave?: (patch: Partial<WorkbenchStepState>) => void; locked?: boolean;
   baselines?: TeachingBaselineOption[];
   onView?: (patch: Partial<WorkbenchStepState>) => void;
@@ -346,6 +346,7 @@ function Harness({ initial, onSave, onView, locked = false, defaultResponse = DE
   conflict?: boolean;
   /** Saving is paused by a revision mismatch, but this step's material is unchanged here. */
   staleConflict?: boolean;
+  presetTrigger?: WorkbenchPresetTrigger | null;
 }) {
   const [data, setData] = useState<WorkbenchStepState>(initial ?? {});
   const state: StepStateApi<WorkbenchStepState> = {
@@ -356,7 +357,7 @@ function Harness({ initial, onSave, onView, locked = false, defaultResponse = DE
     materialSyncError: conflict ? "冲突" : null, syncConflict: conflict || staleConflict,
   };
   return <RegressionModelWorkbench stepNumber={11} outcome="trade" defaultResponse={defaultResponse} baselines={baselines} state={state}
-    reportCustomResults={reported as never} reportOutdated={outdated} />;
+    reportCustomResults={reported as never} reportOutdated={outdated} presetTrigger={presetTrigger} />;
 }
 
 const checkbox = (label: RegExp) => screen.getByRole("checkbox", { name: label });
@@ -965,4 +966,42 @@ test("model comparison uses native units, names nonconsecutive lags, and never p
   expect(image.textContent).not.toContain("停止模型");
   expect(screen.getByText(/无合计：.*不绘制对应模型/)).toBeTruthy();
   expect(screen.getByText(/停止模型：停止推断/)).toBeTruthy();
+});
+
+test("presetTrigger runs once under StrictMode, ignores duplicate ids, and runs subsequent triggers when open", async () => {
+  spyOn(api, "regressionOptions").mockResolvedValue(options);
+  const currentOnly: ModelSpec = { ...DEFAULT, x_lags: [0] };
+  const currentOnlyRun = response(currentOnly, { teaching_tariff_exposure: -0.46, [ER]: 0.005, ...macroValues });
+  const run = spyOn(api, "runRegression")
+    .mockResolvedValueOnce(NO_RATE_RUN as never)
+    .mockResolvedValueOnce(currentOnlyRun as never);
+
+  const view = render(
+    <StrictMode>
+      <Harness presetTrigger={{ id: 1, spec: NO_RATE }} />
+    </StrictMode>,
+  );
+
+  await waitFor(() => expect(tableHeaders()).toEqual(["变量", "默认模型", "本次：去掉汇率变动"]));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", NO_RATE);
+
+  // Re-rendering with the same trigger id (even as a fresh object) must not re-fire.
+  view.rerender(
+    <StrictMode>
+      <Harness presetTrigger={{ id: 1, spec: { ...NO_RATE } }} />
+    </StrictMode>,
+  );
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(run).toHaveBeenCalledTimes(1);
+
+  // A new trigger id while already mounted fires cleanly once for the new spec.
+  view.rerender(
+    <StrictMode>
+      <Harness presetTrigger={{ id: 2, spec: currentOnly }} />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(tableHeaders()).toEqual(["变量", "默认模型", "本次：只放当期 X（去掉 L1.X）"]));
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", currentOnly);
 });

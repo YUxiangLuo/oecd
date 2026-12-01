@@ -3408,3 +3408,11 @@ def test_custom_report_chart_compares_native_effects_and_omits_invalid_models(ki
     # No empty chart or synthetic zero when every model is unavailable.
     unavailable = "\n".join(custom_model_sections([{**table, "columns": columns[3:]}]))
     assert "```gvcsim-chart" not in unavailable and unavailable.count("不绘制对应模型") == 5
+
+
+def test_generated_report_uses_unified_system_report_title(tmp_path, monkeypatch):
+    _artifacts(tmp_path)
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+    markdown = build(_complete(), "同学").markdown
+    assert markdown.startswith("# 基于全球生产网络的国际供应链冲击虚拟仿真实验报告\n")
+    assert "# GVC 指标与关税实验报告" not in markdown

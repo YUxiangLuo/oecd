@@ -27,8 +27,7 @@ body { margin: 0; }
   color: #5147b8;
   font-size: 8.5pt;
   font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  letter-spacing: .05em;
 }
 
 h1 {

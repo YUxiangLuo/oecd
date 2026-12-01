@@ -375,7 +375,7 @@ export function LoginPage({ notice, username: returningUsername, onLogin }: {
           </div>
         </div>
 
-        <div className="login-foot">国际经济学 · 全球价值链实验课程 · {LOGIN_DATA_LABEL}</div>
+        <div className="login-foot">国际经济学 · 虚拟仿真实验课程 · {LOGIN_DATA_LABEL}</div>
       </div>
 
       <div className="login-panel">

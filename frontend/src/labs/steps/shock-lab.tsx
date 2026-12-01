@@ -7,14 +7,18 @@ import { api } from "../../api";
 import { ScrollableRegion } from "../../a11y";
 import { userFacingRequestError } from "../../user-facing-error";
 import type {
-  Meta, QuizCompletionState, Step, StepStateApi, TeachingCountriesResponse, TeachingGroupsResponse, TeachingPanelResponse,
+  Meta, QuizCompletionState, Step, StepStateApi, TeachingCountriesResponse, TeachingGroupsResponse, TeachingIndustriesResponse, TeachingPanelResponse,
 } from "../../types";
 import { TARIFF_IMPOSER, teachingExample } from "../../teaching-example";
 import { GENERATED_DATA_NOTE } from "../../regression-lessons";
-import { stripNegativeZero } from "../../format";
+import { percentagePoints, stripNegativeZero } from "../../format";
+import { showToast } from "../../toast";
 import { countryLabel, sectorLabel } from "../../viz";
-import { CountryExposureChart, ruleYiUsd, ruleYiUsdRange } from "../../viz/regression/country-exposure";
-import { useAsync } from "../shared";
+import { EconomyGeoGrid, type EconomyGeoTileDatum } from "../../viz/economy-geo-grid";
+import { CountryExposureChart, countryIndustryNote, goodsBalance, ruleYiUsd, ruleYiUsdRange } from "../../viz/regression/country-exposure";
+import { ObservedIndustryTrendsCard, TeachingIndustryExposureChart } from "../../viz/regression/industry-trends";
+import { AsyncStateMessage, useAsync } from "../shared";
+import { TariffExposureSlider } from "./shock/tariff-exposure-slider";
 import { IndicatorTrendChart } from "./viz/indicator-charts";
 
 export interface ShockStepState extends QuizCompletionState, Record<string, unknown> {
@@ -180,6 +184,13 @@ export function ShockLab({ meta, step: _step, state }: {
   // The whole sample comes first: every country's X in the last year, before any example.
   const overviewQuery = useAsync<TeachingCountriesResponse>(() => api.teachingCountries(), ["teaching-countries"]);
   const overview = overviewQuery.status === "success" ? overviewQuery.data ?? undefined : undefined;
+  // Card 4 unified 3-tab view: default to 国家排位; lazy-fetch 行业暴露 X only when Tab 3 opens.
+  const [overviewTab, setOverviewTab] = useState<"ranking" | "geo" | "industries">("ranking");
+  const teachingIndustriesQuery = useAsync<TeachingIndustriesResponse>(
+    (signal) => api.teachingIndustries(undefined, signal),
+    ["teaching-industries-overview"],
+    { enabled: Boolean(overview) && overviewTab === "industries" },
+  );
   const selectedCountries = [first, second].filter(Boolean);
   const years = [...meta.years].sort((a, b) => a - b);
   const requestKey = `teaching-series:${selectedCountries.join(",")}:${industry}`;
@@ -311,6 +322,87 @@ export function ShockLab({ meta, step: _step, state }: {
   const isService = (code: string) => !/^[ABC]/.test(code);
   // Whether a country is on the taxed list: τ is 0 for its services, so a row's τ cannot say it.
   const countryTaxed = (code: string) => overview?.countries.find((row) => row.country === code)?.taxed ?? false;
+  const defaultTauPercent = Math.round((overview?.tariff_rate ?? 0.25) * 100);
+  const canQuickSwitchCanAuto = countries.includes("CAN") && industryOptions.includes("C29");
+  const quickSwitchCanAuto = canQuickSwitchCanAuto
+    ? () => {
+        choose();
+        if (second === "CAN") setSecond(first === "CAN" ? "" : first);
+        setFirst("CAN");
+        setIndustry("C29");
+        showToast("已切换至 CAN 加拿大 · C29 汽车及零部件", "info");
+      }
+    : undefined;
+  const selectCountryFromOverview = (code: string) => {
+    if (!countries.includes(code) || isImposer(code)) {
+      showToast(`${countryLabel(code)} 是加征关税方，不在回归样本中，无法设为例子国家`, "info");
+      return;
+    }
+    const clickedTaxed = countryTaxed(code);
+    const firstIsTaxed = countryTaxed(first);
+    choose();
+    if (clickedTaxed) {
+      if (code === second) setSecond(first);
+      setFirst(code);
+      showToast(`已将例子国家设为 ${countryLabel(code)}（被加税）`, "info");
+    } else if (firstIsTaxed && code !== first) {
+      setSecond(code);
+      showToast(`已将对照国家设为 ${countryLabel(code)}（未被加税）`, "info");
+    } else {
+      if (code === second) setSecond(first);
+      setFirst(code);
+      showToast(`已将例子国家设为 ${countryLabel(code)}`, "info");
+    }
+  };
+  const selectIndustryFromOverview = (code: string) => {
+    if (!industryOptions.includes(code)) return;
+    choose();
+    setIndustry(code);
+    showToast(`已将例子行业切换为 ${sectorLabel(code)}`, "info");
+  };
+  const sliderRow = shownExample
+    ? representativeRow(rows, shownCountries, years.at(-1)) ?? lastRows[0]
+    : undefined;
+  const sliderCountry = sliderRow?.country ?? shownExample?.first ?? first;
+  const sliderIndustry = shownExample ? shownIndustry : industry;
+  const geoItems = useMemo(() => {
+    if (!overview) return {};
+    const map: Record<string, EconomyGeoTileDatum> = {};
+    const rule = overview.taxed_rule;
+    for (const row of overview.countries) {
+      const xText = row.mean_exposure === 0 ? "0 个百分点" : `${percentagePoints(row.mean_exposure)} 个百分点`;
+      const waveLabel = row.taxed
+        ? `${WAVE_NAMES[row.wave] ?? `第 ${row.wave} 批`}被加税${row.start_year ? `（${row.start_year} 年起）` : ""}`
+        : "未被加税对照组（X = 0）";
+      map[row.country] = {
+        value: row.mean_exposure * 100,
+        formatted: xText,
+        wave: (row.taxed ? (row.wave === 2 ? 2 : 1) : 0) as 0 | 1 | 2,
+        statusLabel: waveLabel,
+        tipLines: [
+          ["", countryLabel(row.country)],
+          ["分组", waveLabel],
+          [`${overview.year} 年货物行业平均 X`, xText],
+          ["行业覆盖", countryIndustryNote(row)],
+          goodsBalance(row, rule),
+          ["操作", "点击设为上方例子国家"],
+        ],
+      };
+    }
+    map[TARIFF_IMPOSER] = {
+      value: 0,
+      formatted: "0（不入样本）",
+      imposer: true,
+      statusLabel: "加征方（不在样本）",
+      disabled: true,
+      tipLines: [
+        ["", countryLabel(TARIFF_IMPOSER)],
+        ["角色", "加征方（不在回归样本中）"],
+        [`${overview.year} 年货物行业平均 X`, "0（按定义）"],
+      ],
+    };
+    return map;
+  }, [overview]);
   // The tariff starts in two waves: a country's own start year ("第一批，2018 年起").
   const waves = overview?.waves.filter((wave) => wave.countries > 0) ?? [];
   const startYearOf = (code: string) => overview?.countries.find((row) => row.country === code)?.start_year ?? policyYear ?? undefined;
@@ -558,6 +650,19 @@ export function ShockLab({ meta, step: _step, state }: {
           <p className="muted teaching-table-note">行业：{sectorLabel(shownIndustry)}。{years[0] ?? "首年"} 年没有上一年，L1.X 按加税前记为 0。</p>
         </details>
       </div>}
+      {(shownExample || isImposer(first)) && (
+        <TariffExposureSlider
+          key={`${sliderCountry}:${sliderIndustry}`}
+          country={sliderCountry}
+          industry={sliderIndustry}
+          w={sliderRow?.teaching_export_share_w ?? 0}
+          taxed={countryTaxed(sliderCountry)}
+          isImposer={isImposer(sliderCountry)}
+          isService={isService(sliderIndustry)}
+          defaultTauPercent={defaultTauPercent}
+          onQuickSwitchToCanAuto={quickSwitchCanAuto}
+        />
+      )}
       {/* 本步报告材料: the recorded example, as on every step. */}
       <MaterialCard
         cardRef={(node) => { recordStripRef.current = node; }}
@@ -632,11 +737,97 @@ export function ShockLab({ meta, step: _step, state }: {
     {overview && <section className="reg-run-card">
       <span className="reg-section-step">各国的关税暴露</span>
       <h3>{overview.taxed_countries} 个被加税国家的 X（从高到低）</h3>
-      <p className="teaching-one-line">每条是一个国家 {overview.year} 年货物行业的平均 X；先画 X 最高的 15 个，可在图下展开全部。</p>
-      <CountryExposureChart data={overview} limit={15} />
+      <div className="controls viz-modes shock-overview-tabs">
+        <div className="seg" role="tablist" aria-label="各国关税暴露展示视角">
+          <button
+            type="button"
+            role="tab"
+            className={overviewTab === "ranking" ? "on" : undefined}
+            aria-selected={overviewTab === "ranking"}
+            onClick={() => setOverviewTab("ranking")}
+          >
+            国家排位
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={overviewTab === "geo" ? "on" : undefined}
+            aria-selected={overviewTab === "geo"}
+            onClick={() => setOverviewTab("geo")}
+          >
+            地理示意格
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={overviewTab === "industries" ? "on" : undefined}
+            aria-selected={overviewTab === "industries"}
+            onClick={() => setOverviewTab("industries")}
+          >
+            行业暴露 X
+          </button>
+        </div>
+      </div>
+      {overviewTab === "ranking" && (
+        <div role="tabpanel" aria-label="国家排位">
+          <p className="teaching-one-line">每条是一个国家 {overview.year} 年货物行业的平均 X；先画 X 最高的 15 个，可在图下展开全部。</p>
+          <CountryExposureChart
+            data={overview}
+            limit={15}
+            selectedCountry={first}
+            onSelectCountry={selectCountryFromOverview}
+          />
+        </div>
+      )}
+      {overviewTab === "geo" && (
+        <div role="tabpanel" aria-label="地理示意格">
+          <EconomyGeoGrid
+            title={`${overview.year} 年美国关税加征波次与平均暴露度 X`}
+            subtitle="颜色区分加税批次与暴露度 X 深浅（第二批带虚线边框）；点击或按回车将经济体设为上方跟踪例子。"
+            metricLabel={`${overview.year} 年货物行业平均 X`}
+            mode="wave"
+            items={geoItems}
+            selected={selectedCountries}
+            onSelect={selectCountryFromOverview}
+            legend={{
+              wave1Label: waves.length > 1 ? `第一批被加税（${waves[0]?.start_year ?? 2018} 年起，深浅表示 X）` : "被加税（深浅表示 X）",
+              wave2Label: waves.length > 1 ? `第二批被加税（${waves[1]?.start_year ?? 2019} 年起，虚线边框）` : undefined,
+              untaxedLabel: "未被加税对照组（X = 0）",
+              imposerLabel: "加征方（美国，不在样本）",
+            }}
+            formatValue={(value) => `${stripNegativeZero(value.toFixed(2))} 个百分点`}
+          />
+        </div>
+      )}
+      {overviewTab === "industries" && (
+        <div role="tabpanel" aria-label="行业暴露 X">
+          {teachingIndustriesQuery.status !== "success" ? (
+            <AsyncStateMessage
+              status={teachingIndustriesQuery.status}
+              error={teachingIndustriesQuery.error ? userFacingRequestError(teachingIndustriesQuery.error, "模拟行业关税暴露读取失败") : null}
+              loadingLabel="正在读取 44 个行业的模拟关税暴露 X…"
+              onRetry={teachingIndustriesQuery.retry}
+            />
+          ) : teachingIndustriesQuery.data ? (
+            <TeachingIndustryExposureChart
+              data={teachingIndustriesQuery.data}
+              limit={15}
+              onSelectIndustry={selectIndustryFromOverview}
+            />
+          ) : (
+            <p className="muted" role="status">暂无行业模拟关税暴露数据。</p>
+          )}
+        </div>
+      )}
       <p className="muted teaching-table-note">
         回归样本：{overview.countries.length} 国的 {overview.entities.toLocaleString("zh-CN")} 个国家×行业{sampleRows ? ` × ${years.length} 年 = ${sampleRows.toLocaleString("zh-CN")} 条记录` : ""}，货物和非货物行业都在内{overview.entities < overview.countries.length * meta.sectors.length ? `；${years[0] ?? "首年"} 年没有出口或增加值的行业不进入样本` : ""}。
       </p>
     </section>}
+    <ObservedIndustryTrendsCard
+      availableCountries={meta.countries.filter((code) => code !== "ROW")}
+      fetchTrends={(params, signal) => api.industryTrends(params, signal)}
+      exampleCountry={first}
+      onSelectIndustry={selectIndustryFromOverview}
+    />
   </div>;
 }
