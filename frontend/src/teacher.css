@@ -544,7 +544,7 @@
   background: #fff; border: 1px solid #e7e9f0; font-size: 12px; color: #5a6070;
 }
 .progress-modal-kpis li b { color: #1b1f2b; font-size: 13px; font-variant-numeric: tabular-nums; }
-.progress-modal-table { max-height: min(300px, 38vh); overflow: auto; }
+.progress-modal-table { max-height: min(240px, 31vh); overflow: auto; }
 .progress-modal-table .data-table { width: 100%; }
 .progress-modal-table .data-table thead th { position: sticky; top: 0; z-index: 2; background: #fafbfd; }
 .progress-modal-table .data-table th,

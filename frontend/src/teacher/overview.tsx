@@ -210,12 +210,20 @@ export function computeClassComparison(
     ? semesters.filter((s) => s.id === selectedSemesterId)
     : semesters.filter((s) => s.is_active);
   const showSemesterPrefix = targetSemesters.length > 1;
+  const matchedIds = new Set<number>();
   for (const semester of targetSemesters) {
     for (const group of semester.classes) {
       if (!group.is_active && selectedSemesterId == null) continue;
       const cohort = students.filter((s) => matchesAcademicFilter(s.enrollments, semester.id, group.id));
+      for (const student of cohort) matchedIds.add(student.id);
       const label = `${showSemesterPrefix ? `${semester.name} · ` : ""}${group.name}${group.is_active ? "" : "（已归档）"}`;
       rows.push(makeComparisonRow(`c-${semester.id}-${group.id}`, label, semester.id, group.id, cohort));
+    }
+  }
+  if (selectedSemesterId == null) {
+    const archivedOnly = students.filter((s) => s.enrollments.length > 0 && !matchedIds.has(s.id));
+    if (archivedOnly.length > 0) {
+      rows.push(makeComparisonRow("archived-only", "仅在归档班级", null, null, archivedOnly));
     }
   }
   const unassigned = selectedSemesterId != null
@@ -619,6 +627,9 @@ export function OverviewTab({
                   <button type="button" className="sm" onClick={() => onInspectStudents({ semesterId, classId, statusFilter: "pending", stepMissing: null })}>
                     待评阅（{summary.pending}）
                   </button>
+                  <button type="button" className="sm" onClick={() => onInspectStudents({ semesterId, classId, statusFilter: "graded", stepMissing: null })}>
+                    已评阅（{summary.graded}）
+                  </button>
                 </div>
               )}
             </section>
@@ -648,7 +659,7 @@ export function OverviewTab({
                       {comparisonRows.map((row) => (
                         <tr key={row.key}>
                           <td>
-                            {onInspectStudents ? (
+                            {onInspectStudents && row.semesterId != null ? (
                               <button
                                 type="button"
                                 className="link-inline"

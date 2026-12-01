@@ -538,6 +538,7 @@ def list_students(teacher_username: str | None = None) -> list[dict[str, Any]]:
 
 STUDENT_STATUS_FILTERS = frozenset({"all", "not_started", "in_progress", "draft", "pending", "graded", "outdated"})
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
+_CSV_LEADING_STRIP = re.compile(r"^[\s\u200b\u200c\u200d\ufeff]+")
 _UNSAFE_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|\u0000-\u001f]+')
 _REPORT_STATE_LABELS = {
     "graded": "已评阅",
@@ -581,7 +582,7 @@ def neutralize_csv_text(value: Any) -> str:
         return ""
     if text[0] in ("\t", "\r", "\n"):
         return "'" + text
-    stripped = text.lstrip()
+    stripped = _CSV_LEADING_STRIP.sub("", text)
     if stripped and stripped[0] in _CSV_FORMULA_PREFIXES:
         return "'" + text
     return text

@@ -749,6 +749,22 @@ describe("structured rubric scoring, quick feedback chips, and keyboard shortcut
     expect(screen.queryByRole("button", { name: "清空分项" })).toBeNull();
   });
 
+  test("same-tick synchronous rubric tier clicks accumulate all four subscores without closure overwrite", () => {
+    render(<GradeView data={pendingReport} grader="teacher" onBack={() => {}} onReload={() => {}} />);
+    const scoreInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    const feedbackInput = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 24 分" }));
+      fireEvent.click(screen.getByRole("button", { name: "证据使用设为 24 分" }));
+      fireEvent.click(screen.getByRole("button", { name: "识别与边界设为 20 分" }));
+      fireEvent.click(screen.getByRole("button", { name: "表达与可复核性设为 20 分" }));
+    });
+    expect(scoreInput.value).toBe("88");
+    fireEvent.click(screen.getByRole("button", { name: "写入评语" }));
+    expect(feedbackInput.value).toContain("【分项评分】概念与衔接 24/25 · 证据使用 24/25 · 识别与边界 20/25 · 表达与可复核性 20/25");
+  });
+
   test("quick feedback chips append deduplicated text and respect the 4000-codepoint cap", () => {
     render(<GradeView data={pendingReport} grader="teacher" onBack={() => {}} onReload={() => {}} />);
     const feedback = screen.getByRole("textbox") as HTMLTextAreaElement;

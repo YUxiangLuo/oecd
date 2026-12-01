@@ -77,6 +77,14 @@ describe("QuizPanel completion", () => {
     const html = renderToStaticMarkup(<QuizPanel step={step} state={state} />);
     expect(html).not.toMatch(/<button[^>]*disabled/);
   });
+
+  test("conflict guidance names the exact top-banner reload button label", () => {
+    const html = renderToStaticMarkup(
+      <QuizPanel step={step} state={{ ...state, syncError: "conflict", syncConflict: true }} />,
+    );
+    expect(html).toContain("重新载入（清除待保存草稿）");
+    expect(html).not.toContain("载入服务器版本");
+  });
 });
 
 

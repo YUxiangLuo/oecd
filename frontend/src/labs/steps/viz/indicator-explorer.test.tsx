@@ -1306,4 +1306,79 @@ describe("Steps 6-8 geo-grid toggle and click-to-compare cross-filtering", () =>
       schemaSpy.mockRestore();
     }
   });
+
+  test("keyboard Enter/Space country toggles preserve focus on EconomyGeoGrid tiles and QuadrantScatter dots without remounting", async () => {
+    const rowsSpy = spyOn(api, "countryIndicators").mockImplementation(async (year) => geoCountryRows(year));
+    const schemaSpy = spyOn(api, "indicatorSchema").mockResolvedValue({ groups: [], fields: {} });
+    try {
+      const view = render(
+        <TradeVizStep
+          meta={geoMeta}
+          step={step}
+          state={{
+            data: { compared: ["CHN", "USA"] },
+            save: () => {},
+            complete: false,
+            syncing: false,
+            syncError: null,
+            syncNow: () => {},
+          }}
+        />,
+      );
+      await view.findByRole("button", { name: "国家对比" });
+      fireEvent.click(view.getByRole("button", { name: "国家对比" }));
+      fireEvent.click(await view.findByRole("button", { name: "地理分布" }));
+
+      const jpnTile = view.container.querySelector<SVGGElement>('[data-code="JPN"]')!;
+      act(() => { jpnTile.focus(); });
+      expect(document.activeElement).toBe(jpnTile);
+      expect(jpnTile.getAttribute("aria-pressed")).toBe("false");
+
+      // Enter adds JPN while keeping keyboard focus on the exact same tile node
+      fireEvent.keyDown(jpnTile, { key: "Enter" });
+      await waitFor(() => expect(jpnTile.getAttribute("aria-pressed")).toBe("true"));
+      expect(document.activeElement).toBe(jpnTile);
+      expect(view.container.querySelector('[data-code="JPN"]')).toBe(jpnTile);
+
+      // Space removes JPN while still keeping keyboard focus on JPN
+      fireEvent.keyDown(jpnTile, { key: " " });
+      await waitFor(() => expect(jpnTile.getAttribute("aria-pressed")).toBe("false"));
+      expect(document.activeElement).toBe(jpnTile);
+
+      // Same focus retention on 分布与排名 (RankBarChart interactive row)
+      fireEvent.click(view.getByRole("button", { name: "分布与排名" }));
+      const deuRow = view.getByRole("button", { name: /DEU 德国.*激活可加入对比/ });
+      act(() => { deuRow.focus(); });
+      expect(document.activeElement).toBe(deuRow);
+      fireEvent.keyDown(deuRow, { key: "Enter" });
+      await waitFor(() => expect(deuRow.getAttribute("aria-pressed")).toBe("true"));
+      expect(document.activeElement).toBe(deuRow);
+
+      // Same focus retention on 定位图 (QuadrantScatter)
+      fireEvent.click(view.getByRole("button", { name: "定位图" }));
+      const vnmDot = await waitFor(() => {
+        const el = view.container.querySelector<SVGGElement>('[data-entity="VNM"]');
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      act(() => { vnmDot.focus(); });
+      expect(document.activeElement).toBe(vnmDot);
+      fireEvent.keyDown(vnmDot, { key: "Enter" });
+      await waitFor(() => expect(view.getByLabelText("当前图表范围").textContent).toContain("VNM 越南"));
+      expect(document.activeElement).toBe(vnmDot);
+    } finally {
+      rowsSpy.mockRestore();
+      schemaSpy.mockRestore();
+    }
+  });
+
+  test("CSS keeps NetworkViz compare button unscoped from 24px close-button sizing and hides .try-chips in print", async () => {
+    const styles = await Bun.file(new URL("../../../styles.css", import.meta.url)).text();
+    const workbench = await Bun.file(new URL("../../../workbench.css", import.meta.url)).text();
+    expect(styles).not.toMatch(/\.network-detail-head\s+button\s*\{/);
+    expect(styles).toContain(".network-detail-head button:not(.network-compare-btn)");
+    expect(workbench).toMatch(/\.network-compare-btn\s*\{[^}]*white-space:\s*nowrap/);
+    const printRules = styles.slice(styles.indexOf("@media print"));
+    expect(printRules).toMatch(/\.try-chips,?\s*[\s\S]*?display:\s*none\s*!important/);
+  });
 });

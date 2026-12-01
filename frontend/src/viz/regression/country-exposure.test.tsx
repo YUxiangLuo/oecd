@@ -342,7 +342,7 @@ test("onSelectCountry enables click and Enter/Space selection on both taxed bars
     />,
   );
   try {
-    expect(view.container.querySelector(".country-exposure-note")!.textContent).toContain("点击或按回车切换下方跟踪例子");
+    expect(view.container.querySelector(".country-exposure-note")!.textContent).toContain("点击或按回车切换上方跟踪例子");
 
     // Taxed bar: click and keyboard Enter
     const canBar = view.container.querySelector('g.country-exposure-bar[data-country="CAN"]')!;
@@ -369,7 +369,7 @@ test("onSelectCountry enables click and Enter/Space selection on both taxed bars
 
     // Hover tooltip includes action hint when interactive
     fireEvent.mouseMove(criBar, { clientX: 10, clientY: 10 });
-    expect(view.container.querySelector(".hover-tip")?.textContent).toContain("点击设为下方例子");
+    expect(view.container.querySelector(".hover-tip")?.textContent).toContain("点击设为上方例子");
   } finally {
     cleanup();
   }

@@ -300,4 +300,37 @@ describe("StudentsTab Phase D upgrades", () => {
     expect(classSelect.options.length).toBe(1);
     expect(classSelect.options[0].textContent).toBe("移出该学期班级（不分班）");
   });
+
+  test("stepMissing banner omits count while student data is loading so it never flashes 共 0 人", async () => {
+    let resolveStudents!: (value: { students: StudentRow[] }) => void;
+    const spies = [
+      spyOn(api.classroom, "students").mockReturnValue(new Promise((resolve) => { resolveStudents = resolve; })),
+      spyOn(api.classroom, "semesters").mockResolvedValue({ semesters }),
+    ];
+
+    function LoadingHarness() {
+      const viewState = useStudentListView();
+      const [view, setView] = viewState;
+      return (
+        <>
+          {view.stepMissing == null && (
+            <button type="button" onClick={() => setView((c) => ({ ...c, stepMissing: 11 }))}>set-step-11</button>
+          )}
+          <StudentsTab viewState={viewState} />
+        </>
+      );
+    }
+
+    try {
+      render(<LoadingHarness />);
+      fireEvent.click(screen.getByRole("button", { name: "set-step-11" }));
+      const banner = screen.getByText("筛选：未完成步骤 11");
+      expect(banner.textContent).toBe("筛选：未完成步骤 11");
+      expect(banner.textContent).not.toContain("共 0 人");
+      await act(async () => { resolveStudents({ students: rows }); });
+      expect(await screen.findByText("筛选：未完成步骤 11（共 2 人）")).toBeTruthy();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
 });

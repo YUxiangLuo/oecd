@@ -50,16 +50,18 @@ export interface GroupLine {
  * it is what the regression then quantifies (together with what else changed at the same time).
  */
 export function GroupChangeChart({
-  years, markers, lines, scale = 1, unit, title,
+  years, markers, lines, scale = 1, unit, title, baselineYears,
 }: {
   years: number[];
-  /** Tariff start years, with their labels ("2018 年第一批加税"); the first one ends the baseline period. */
+  /** Tariff start years, with their labels ("2018 年第一批加税"); the first one ends the baseline period unless baselineYears is passed. */
   markers: { year: number; label: string }[];
   lines: GroupLine[];
   /** Multiplier from stored Y units to displayed units (e.g. 100 for shares shown in percentage points). */
   scale?: number;
   unit: string;
   title: string;
+  /** Optional explicit pre-policy baseline years (e.g. [2016, 2017]); overrides inference from markers. */
+  baselineYears?: readonly number[];
 }) {
   const width = 640, height = 250, padL = 64, padR = 140, padT = 30, padB = 34;
   const values = lines.flatMap((line) => line.points.map((point) => point.change * scale));
@@ -82,9 +84,16 @@ export function GroupChangeChart({
   // before).
   const markerX = (year: number) => x(year);
   const firstPolicy = markers[0]?.year ?? years[1];
-  const baseline = years.length && firstPolicy != null
-    ? `相对 ${years[0]}–${firstPolicy - 1} 年平均水平的变化`
-    : "相对基期平均水平的变化（基期未指定）";
+  const explicitBaseline = baselineYears && baselineYears.length > 0 ? baselineYears : null;
+  const baseline = explicitBaseline
+    ? explicitBaseline.length === 1 || explicitBaseline[0] === explicitBaseline[explicitBaseline.length - 1]
+      ? `相对 ${explicitBaseline[0]} 年水平的变化`
+      : `相对 ${explicitBaseline[0]}–${explicitBaseline[explicitBaseline.length - 1]} 年平均水平的变化`
+    : years.length && firstPolicy != null
+      ? years[0] === firstPolicy - 1
+        ? `相对 ${years[0]} 年水平的变化`
+        : `相对 ${years[0]}–${firstPolicy - 1} 年平均水平的变化`
+      : "相对基期平均水平的变化（基期未指定）";
   // The group names sit at their line ends, pushed apart only from each other when lines end close together.
   const slots = spreadLabels(
     lines.filter((line) => line.points.length).map((line) => ({ key: line.key, at: y(line.points.at(-1)!.change * scale), size: 14 })),

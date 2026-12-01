@@ -732,9 +732,10 @@ main.content:focus, .report-body:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; border-bottom: 1px solid #eef0f5;
 }
-.network-detail-head strong { font-size: 13px; color: #1f2937; }
-.network-detail-head button {
-  width: 24px; height: 24px; border: 0; border-radius: 6px; background: #f2f3f7;
+.network-detail-head strong { font-size: 13px; color: #1f2937; min-width: 0; }
+.network-detail-head .network-detail-close,
+.network-detail-head button:not(.network-compare-btn) {
+  width: 24px; height: 24px; flex-shrink: 0; border: 0; border-radius: 6px; background: #f2f3f7;
   color: var(--text-muted); font-size: 16px; line-height: 1;
 }
 .network-detail-grid {
@@ -907,6 +908,7 @@ main.content:focus, .report-body:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1
   .skip-to-step-content,
   .course-stage-stepper,
   .step-task-card,
+  .try-chips,
   .card.accent,
   .toast-host,
   .report-outro,

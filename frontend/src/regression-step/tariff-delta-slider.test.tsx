@@ -122,6 +122,7 @@ describe("Steps 11–14 post-run linear ΔY tariff slider", () => {
     expect(view.container.textContent).toContain("-11.00 个百分点");
     expect(view.container.textContent).toContain("[-11.40, -10.60] 个百分点");
     expect(view.container.textContent).toContain("基于本步默认线性模型的当期＋滞后合计系数做局部线性换算（不改变已保存结果，非一般均衡预测）");
+    expect(view.container.textContent).toContain("换算使用未四舍五入的完整系数精度");
 
     fireEvent.click(screen.getByRole("button", { name: "40%" }));
     expect(view.container.textContent).toContain("32.00 个百分点");

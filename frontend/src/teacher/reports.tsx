@@ -403,10 +403,15 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   const [adoptedReview, setAdoptedReview] = useState(false);
   const [rubricOpen] = useState(rubricStartsOpen);
   const [subscores, setSubscores] = useState<RubricSubscores>(EMPTY_SUBSCORES);
+  const subscoresRef = useRef<RubricSubscores>(EMPTY_SUBSCORES);
+  const resetSubscores = () => {
+    subscoresRef.current = EMPTY_SUBSCORES;
+    setSubscores(EMPTY_SUBSCORES);
+  };
   const reviewGuard = useTeacherReviewGuard();
   // Always clear rubric sub-scores when switching reports or reloading a newer revision.
   useEffect(() => {
-    setSubscores(EMPTY_SUBSCORES);
+    resetSubscores();
   }, [data.account_id, data.updated_at]);
   const ratedRubricCount = subscores.filter((value) => value != null).length;
   const rubricSum = subscores.reduce<number>((sum, value) => sum + (value ?? 0), 0);
@@ -421,8 +426,9 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   };
   const updateSubscore = (index: number, raw: number) => {
     const clamped = Math.max(0, Math.min(25, Math.round(raw)));
-    const next: RubricSubscores = [...subscores] as RubricSubscores;
+    const next: RubricSubscores = [...subscoresRef.current] as RubricSubscores;
     next[index] = clamped;
+    subscoresRef.current = next;
     const nextTotal = String(next.reduce<number>((sum, value) => sum + (value ?? 0), 0));
     setSubscores(next);
     setScore(nextTotal);
@@ -580,7 +586,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
                 <button type="button" className="secondary sm" disabled={saving} onClick={() => {
                   setScore(initialScore);
                   setFeedback(data.feedback);
-                  setSubscores(EMPTY_SUBSCORES);
+                  resetSubscores();
                   setAdoptedReview(true);
                   setFeedbackCut(false);
                   setScoreError(null);
@@ -674,7 +680,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
                       type="button"
                       className="sm"
                       disabled={saving}
-                      onClick={() => setSubscores(EMPTY_SUBSCORES)}
+                      onClick={resetSubscores}
                     >
                       清空分项
                     </button>
@@ -690,7 +696,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
               onChange={(event) => {
                 const next = event.target.value;
                 setScore(next);
-                setSubscores(EMPTY_SUBSCORES);
+                resetSubscores();
                 reviewGuard.publish({ dirty: next !== initialScore || feedback !== data.feedback, saving: false });
                 setSaveError(null);
                 setScoreError(null);
@@ -699,7 +705,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
             {saveError && <div ref={saveErrorRef} id={saveErrorId} className="error-box grade-save-error" role="alert" tabIndex={-1}>{saveError}</div>}
             {/* Nothing typed is lost on reload, so no leave confirmation here. */}
             {stale && <button className="secondary block" disabled={saving} aria-describedby={saveErrorId}
-              onClick={() => { setSubscores(EMPTY_SUBSCORES); onReload({ score, feedback }); }}>载入最新报告</button>}
+              onClick={() => { resetSubscores(); onReload({ score, feedback }); }}>载入最新报告</button>}
             {onNext && <button className="primary block" disabled={saving || stale || unchanged}
               aria-describedby={unchanged ? unchangedId : undefined} onClick={() => submit(true)}>{saving ? "保存中…" : "保存并评阅下一份"}</button>}
             <button className={`${onNext ? "secondary" : "primary"} block`} disabled={saving || stale || unchanged}

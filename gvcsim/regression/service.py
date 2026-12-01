@@ -56,6 +56,7 @@ def clear_result_cache() -> None:
         _DEFAULT_RUN_CACHE.clear()
     with _OVERVIEW_LOCK:
         _COUNTRY_OVERVIEW_CACHE.clear()
+    with _INDUSTRY_TRENDS_LOCK:
         _INDUSTRY_TRENDS_CACHE.clear()
 
 
@@ -130,6 +131,7 @@ _INDUSTRY_TRENDS_CACHE_SIZE = 128
 
 
 _OVERVIEW_LOCK = threading.Lock()
+_INDUSTRY_TRENDS_LOCK = threading.Lock()
 
 
 def _cached_on_panel(cache: list[tuple[Any, dict]], panel: Any, build: Any) -> dict:
@@ -156,7 +158,7 @@ def teaching_industry_trends(country: str = "") -> dict[str, Any]:
     dataset_state = file_state(dataset_path) if dataset_path.is_file() else None
     country_norm = country.strip().upper()
     cache_key = (str(root), release, dataset_state, panel_state, country_norm)
-    with _OVERVIEW_LOCK:
+    with _INDUSTRY_TRENDS_LOCK:
         cached = _INDUSTRY_TRENDS_CACHE.get(cache_key)
         if cached is not None:
             _INDUSTRY_TRENDS_CACHE.move_to_end(cache_key)

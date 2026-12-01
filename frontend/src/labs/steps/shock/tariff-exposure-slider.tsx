@@ -155,6 +155,7 @@ export function TariffExposureSlider({
   const displayIndustry = industryName ?? sectorLabel(industry);
   const zeroShare = !Number.isFinite(w) || w <= 0;
   const disabled = isImposer || isService || zeroShare;
+  const resetTauPercent = taxed ? defaultTauPercent : 0;
   const calc = computeExposureWhatIf({
     w: disabled ? 0 : w,
     tauPercent: disabled ? 0 : tauPercent,
@@ -223,16 +224,16 @@ export function TariffExposureSlider({
               aria-pressed={!disabled && tauPercent === preset}
               onClick={() => setTauPercent(preset)}
             >
-              {preset === defaultTauPercent ? `${preset}% 默认` : `${preset}%`}
+              {taxed && preset === defaultTauPercent ? `${preset}% 默认` : `${preset}%`}
             </button>
           ))}
           <button
             type="button"
             className="tes-reset"
-            disabled={disabled || tauPercent === defaultTauPercent}
-            onClick={() => setTauPercent(defaultTauPercent)}
+            disabled={disabled || tauPercent === resetTauPercent}
+            onClick={() => setTauPercent(resetTauPercent)}
           >
-            恢复 {defaultTauPercent}%
+            {taxed ? `恢复 ${defaultTauPercent}%` : "恢复 0%（课程默认）"}
           </button>
         </div>
       </div>

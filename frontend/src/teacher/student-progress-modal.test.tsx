@@ -234,6 +234,7 @@ test("renders Chinese LoadFailure and retries when progress API fails", async ()
 
 test("teacher.css overrides .data-table td nowrap for progress detail and step columns", async () => {
   const css = await Bun.file(new URL("../teacher.css", import.meta.url)).text();
+  expect(css).toMatch(/\.progress-modal-table\s*\{[^}]*max-height:\s*min\(240px,\s*31vh\);/);
   expect(css).toMatch(/\.progress-modal-table\s+\.data-table\s+td\.progress-detail-col\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   expect(css).toMatch(/\.progress-modal-table\s+\.data-table\s+td\.progress-step-col\s*\{[^}]*white-space:\s*normal;/);
 });

@@ -146,17 +146,23 @@ describe("overview analytics helpers", () => {
         enrollments: [{ term_id: 1, term_name: "2026 秋", class_id: 12, class_name: "国贸2班" }],
       }),
       makeStudent(4, { verified_completed_count: 0, enrollments: [] }),
+      makeStudent(5, {
+        verified_completed_count: 2,
+        enrollments: [{ term_id: 2, term_name: "2025 秋", class_id: 21, class_name: "历史班" }],
+      }),
     ];
 
     const allScope = computeClassComparison(students, semestersFixture, null);
-    expect(allScope.map((r) => r.label)).toEqual(["国贸1班", "国贸2班", "未分班学生"]);
+    expect(allScope.map((r) => r.label)).toEqual(["国贸1班", "国贸2班", "仅在归档班级", "未分班学生"]);
+    expect(allScope.reduce((sum, r) => sum + r.total, 0)).toBe(students.length);
     expect(allScope[0]).toMatchObject({ total: 2, startedRate: 100, avgSteps: 10, submittedCount: 1, gradedCount: 1, avgScore: 90, medianScore: 90 });
     expect(allScope[1]).toMatchObject({ total: 1, submittedRate: 100, gradedCount: 0, avgScore: null });
-    expect(allScope[2]).toMatchObject({ total: 1, startedCount: 0, classId: null });
+    expect(allScope[2]).toMatchObject({ total: 1, semesterId: null, classId: null });
+    expect(allScope[3]).toMatchObject({ total: 1, startedCount: 0, semesterId: null, classId: null });
 
     const termScope = computeClassComparison(students, semestersFixture, 1);
     expect(termScope.map((r) => r.label)).toEqual(["国贸1班", "国贸2班", "归档班（已归档）", "该学期未分班"]);
-    expect(termScope[3]).toMatchObject({ semesterId: 1, classId: UNASSIGNED_CLASS, total: 1 });
+    expect(termScope[3]).toMatchObject({ semesterId: 1, classId: UNASSIGNED_CLASS, total: 2 });
   });
 });
 
@@ -229,13 +235,17 @@ describe("OverviewTab", () => {
       fireEvent.keyDown(step5Bar, { key: "Enter" });
       expect(inspected.at(-1)).toEqual({ semesterId: null, classId: null, statusFilter: "all", stepMissing: 5 });
 
-      // Quick status link jumps with statusFilter
+      // Quick status link jumps with statusFilter (including 已评阅)
       fireEvent.click(screen.getByRole("button", { name: "未开始（1）" }));
       expect(inspected.at(-1)).toEqual({ semesterId: null, classId: null, statusFilter: "not_started", stepMissing: null });
+      fireEvent.click(screen.getByRole("button", { name: "已评阅（1）" }));
+      expect(inspected.at(-1)).toEqual({ semesterId: null, classId: null, statusFilter: "graded", stepMissing: null });
 
-      // Class comparison link jumps with semesterId + classId
+      // Class comparison link jumps with semesterId + classId, while 未分班学生 under 全部学生 stays non-clickable text
       fireEvent.click(screen.getByRole("button", { name: "国贸1班" }));
       expect(inspected.at(-1)).toEqual({ semesterId: 1, classId: 11, statusFilter: "all", stepMissing: null });
+      expect(screen.getByText("未分班学生")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "未分班学生" })).toBeNull();
 
       // Pending reports shortcut jumps to reports tab
       fireEvent.click(screen.getByRole("button", { name: "去评阅 →" }));

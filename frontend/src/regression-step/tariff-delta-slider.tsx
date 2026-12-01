@@ -220,7 +220,7 @@ export function TariffDeltaSlider({ outcome, response, examples, metricLabel }: 
           </p>
         ) : null}
         <p className="tds-caveat">
-          基于本步默认线性模型的当期＋滞后合计系数做局部线性换算（不改变已保存结果，非一般均衡预测）。
+          基于本步默认线性模型的当期＋滞后合计系数做局部线性换算（不改变已保存结果，非一般均衡预测）；换算使用未四舍五入的完整系数精度，与上方按两位显示系数手算的结果可能存在微小舍入差。
         </p>
       </div>
     </div>

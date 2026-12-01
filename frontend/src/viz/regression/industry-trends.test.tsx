@@ -176,7 +176,10 @@ function makeTeachingRow(
   };
 }
 
-function makeTeachingResponse(country?: string): TeachingIndustriesResponse {
+function makeTeachingResponse(
+  country?: string,
+  meta?: { wave?: number | null; taxed?: boolean | null; startYear?: number | null },
+): TeachingIndustriesResponse {
   const rows: TeachingIndustryRow[] = [
     makeTeachingRow("A03", "goods", 0.1096, -0.1118, -787),
     makeTeachingRow("C21", "goods", 0.0747, -0.0912, -648),
@@ -221,9 +224,9 @@ function makeTeachingResponse(country?: string): TeachingIndustriesResponse {
     disclaimer: "课程关税实验数据集：X、模拟宏观控制变量与各 Y 按课程数据契约生成，不是 OECD 发布结果。",
     generated_data_note: "关税情景、控制变量和步骤 11–14 的 Y 都由课程生成。",
     country: country ?? null,
-    country_wave: country ? 1 : null,
-    country_taxed: country ? true : null,
-    country_start_year: country ? 2018 : null,
+    country_wave: meta?.wave !== undefined ? meta.wave : country ? 1 : null,
+    country_taxed: meta?.taxed !== undefined ? meta.taxed : country ? true : null,
+    country_start_year: meta?.startYear !== undefined ? meta.startYear : country ? 2018 : null,
     industry_scope: country ? "country" : "taxed_countries",
     years: [2016, 2017, 2018, 2019, 2020],
     pre_years: [2016, 2017],
@@ -442,4 +445,49 @@ test("TeachingIndustryTrendsPanel lazy-loads, plots GroupChangeChart, handles US
   fireEvent.click(screen.getByRole("button", { name: /步骤 10 例子国（CAN 加拿大）/ }));
   await waitFor(() => expect(fetched.at(-1)).toBe("CAN"));
   await waitFor(() => expect(document.querySelectorAll(".group-change-chart g[data-line]")).toHaveLength(2));
+});
+
+test("TeachingIndustryTrendsPanel keeps 2016–2017 baseline, honest untaxed copy, and non-truncating line labels for AUS and Wave-2 COL", async () => {
+  const fetcher = async (country?: string) => {
+    if (country === "AUS") return makeTeachingResponse("AUS", { wave: 0, taxed: false, startYear: null });
+    if (country === "COL") return makeTeachingResponse("COL", { wave: 2, taxed: true, startYear: 2019 });
+    return makeTeachingResponse(country);
+  };
+
+  // Untaxed AUS: baseline stays 2016–2017 (never 2016–2016), title & goods legend never say 受加税 / 加税 25%
+  const view = render(
+    <TeachingIndustryTrendsPanel
+      outcome="trade"
+      fetchTeachingIndustries={fetcher}
+      exampleCountry="AUS"
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: /步骤 10 例子国（AUS 澳大利亚）/ })).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: /步骤 10 例子国（AUS 澳大利亚）/ }));
+
+  await waitFor(() => expect(view.container.textContent).toContain("AUS 澳大利亚：货物（未被加税）与非货物（X=0）"));
+  expect(view.container.textContent).not.toContain("AUS 澳大利亚：货物（受加税）");
+  expect(view.container.textContent).toContain("纵轴：相对 2016–2017 年平均水平的变化（百分点）");
+  expect(view.container.textContent).not.toContain("2016–2016");
+  expect(view.container.textContent).toContain("货物（A–C，未被加税，X=0）");
+  expect(view.container.textContent).not.toContain("货物（A–C，加税 25%）");
+  // Short line end labels avoid ellipsis inside GroupChangeChart's right margin
+  const ausEndLabels = Array.from(document.querySelectorAll(".group-change-chart g[data-line] > text")).map((n) => n.firstChild?.textContent);
+  expect(ausEndLabels).toEqual(["货物（A–C）", "非货物（X=0）"]);
+
+  // Wave-2 COL (startYear = 2019): baseline stays 2016–2017 (never 2016–2018), marker shows 2019 年加税
+  view.rerender(
+    <TeachingIndustryTrendsPanel
+      outcome="trade"
+      fetchTeachingIndustries={fetcher}
+      exampleCountry="COL"
+    />,
+  );
+  await waitFor(() => expect(view.container.textContent).toContain("COL 哥伦比亚：货物（受加税）与非货物（X=0）"));
+  expect(view.container.textContent).toContain("纵轴：相对 2016–2017 年平均水平的变化（百分点）");
+  expect(view.container.textContent).not.toContain("2016–2018");
+  expect(view.container.textContent).toContain("2019 年加税");
+  expect(view.container.textContent).toContain("货物（A–C，加税 25%）");
+  const colEndLabels = Array.from(document.querySelectorAll(".group-change-chart g[data-line] > text")).map((n) => n.firstChild?.textContent);
+  expect(colEndLabels).toEqual(["货物（A–C）", "非货物（X=0）"]);
 });

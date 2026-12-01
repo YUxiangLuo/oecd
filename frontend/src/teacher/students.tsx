@@ -594,7 +594,7 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
       )}
       {stepMissing != null && (
         <div className="active-filter" role="status">
-          <span>筛选：未完成步骤 {stepMissing}（共 {students.length} 人）</span>
+          <span>筛选：未完成步骤 {stepMissing}{data ? `（共 ${students.length} 人）` : ""}</span>
           <button type="button" onClick={() => setView((current) => ({ ...current, stepMissing: null }))}>清除步骤筛选 ×</button>
         </div>
       )}

@@ -1514,12 +1514,11 @@ export function TeachingIndustryTrendsPanel({
       (raw ?? []).filter((pt): pt is { year: number; change: number } => pt.change !== null && Number.isFinite(pt.change));
 
     if (data.industry_scope === "country") {
-      const cName = data.country ? countryLabel(data.country) : "所选国";
       return [
-        { key: "country_goods", label: `${cName}·货物（A–C）`, color: GOODS_COLOR, points: toPoints(byGroup.country_goods) },
+        { key: "country_goods", label: "货物（A–C）", color: GOODS_COLOR, points: toPoints(byGroup.country_goods) },
         {
           key: "country_services",
-          label: `${cName}·非货物（X=0）`,
+          label: "非货物（X=0）",
           color: SERVICES_COLOR,
           dashed: true,
           points: toPoints(byGroup.country_services),
@@ -1569,6 +1568,7 @@ export function TeachingIndustryTrendsPanel({
 
   const lastYear = data?.years.at(-1);
   const summaryStats = data?.summary[outcome];
+  const isCountryUntaxed = data?.industry_scope === "country" && data.country_taxed === false;
 
   const width = measured > 0 ? Math.round(Math.min(1060, Math.max(580, measured))) : 640;
   const labelW = 148;
@@ -1680,13 +1680,14 @@ export function TeachingIndustryTrendsPanel({
           <div className="ind-trends-subcard">
             <GroupChangeChart
               years={data.years}
+              baselineYears={data.pre_years}
               markers={markers}
               lines={lines}
               scale={scale}
               unit={displayUnit}
               title={
                 data.industry_scope === "country"
-                  ? `${data.country ? countryLabel(data.country) : ""}：货物（受加税）与非货物（X=0）${lesson.shortMetric}均值变化`
+                  ? `${data.country ? countryLabel(data.country) : ""}：${isCountryUntaxed ? "货物（未被加税）与非货物（X=0）" : "货物（受加税）与非货物（X=0）"}${lesson.shortMetric}均值变化`
                   : `分行业类别：货物（加税）与非货物（免税 X=0）${lesson.shortMetric}均值变化`
               }
             />
@@ -1738,7 +1739,7 @@ export function TeachingIndustryTrendsPanel({
             <div className="ind-trends-legend" aria-hidden="true">
               <span>
                 <i style={{ background: GOODS_COLOR }} />
-                货物（A–C，加税 25%）
+                {isCountryUntaxed ? "货物（A–C，未被加税，X=0）" : "货物（A–C，加税 25%）"}
               </span>
               <span>
                 <i style={{ background: SERVICES_COLOR }} />

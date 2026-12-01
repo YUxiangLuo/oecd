@@ -665,6 +665,7 @@ export function NetworkViz({
               )}
               <button
                 type="button"
+                className="network-detail-close"
                 aria-label="关闭节点详情"
                 title="关闭节点详情"
                 onClick={() => setSelected(null)}

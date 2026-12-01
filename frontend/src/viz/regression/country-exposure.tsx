@@ -205,7 +205,7 @@ export function CountryExposureChart({ data, limit, selectedCountry, onSelectCou
   const rule = data.taxed_rule;
   const tipLinesFor = (row: CountryRow): TipLine[] => {
     const base = countryTipLines(row, data.year, rule);
-    return onSelectCountry ? [...base, ["操作", "点击设为下方例子"]] : base;
+    return onSelectCountry ? [...base, ["操作", "点击设为上方例子"]] : base;
   };
   // The keyboard readout sits under an item in the upper half of the chart and above one in the lower half, so it
   // never covers the rule line and the table summary under the chart (it did for the last rows and the codes).
@@ -312,7 +312,7 @@ export function CountryExposureChart({ data, limit, selectedCountry, onSelectCou
       {/* The rule and the imposer are stated once, in the policy line above the chart. */}
       <p className="country-exposure-note">
         {interactive
-          ? "悬停或用方向键查看每个国家的 X 与对美货物顺差；点击或按回车切换下方跟踪例子。"
+          ? "悬停或用方向键查看每个国家的 X 与对美货物顺差；点击或按回车切换上方跟踪例子。"
           : "悬停或用方向键查看每个国家的 X 与对美货物顺差。"}
       </p>
       <details className="country-exposure-table" ref={tableRef} onToggle={(event) => setTableOpen(event.currentTarget.open)}>

@@ -256,7 +256,10 @@ export function IndicatorExplorer({
   const cache = useRef(new Map<string, Row[]>());
   // The industry ranking also loads the national values (one request per year) for the dot plot's lines.
   const nationalToo = view === "industry";
-  const requestKey = `${release}:${sectorWide ? `sector-${industry}` : industryQuery}:${nationalToo}:${selected.join(",")}:${chartYears.join(",")}`;
+  // Only per-country industry fetches depend on `selected`; country-wide and sector-wide queries already
+  // return every economy, so keeping `selected` out of `requestKey` avoids unmounting interactive charts
+  // (and dropping keyboard focus) on every click/Enter country toggle.
+  const requestKey = `${release}:${sectorWide ? `sector-${industry}` : industryQuery}:${nationalToo}:${industryQuery ? selected.join(",") : ""}:${chartYears.join(",")}`;
   const query = useAsync(
     async () => {
       const pages = await Promise.all(
@@ -559,7 +562,24 @@ export function IndicatorExplorer({
     material_label: materialLabel(),
   });
   const themeActive = composition || view === "directions";
-  const chartKey = [view, industry, metric, axes.key, side, start, end, year, limit, trail, amountMode, selected.join(",")].join("|");
+  // Full-sample comparison/positioning charts toggle compared economies in place; keeping `selected`
+  // out of `chartKey` there preserves keyboard focus on the activated tile/dot/bar while still
+  // remounting on view, scope, metric, axis, or year changes so readouts never show stale numbers.
+  const interactiveSelectionView = (view === "comparison" && !industry) || view === "positioning";
+  const chartKey = [
+    view,
+    industry,
+    metric,
+    axes.key,
+    side,
+    start,
+    end,
+    year,
+    limit,
+    trail,
+    amountMode,
+    interactiveSelectionView ? "" : selected.join(","),
+  ].join("|");
   // Notes for values that cannot be computed (zero exports, no GVC production), shown under the trend,
   // comparison and 前后向位置 charts.
   // Economies sharing the same years and reason share one sentence ("BRN 文莱、KHM 柬埔寨…在所选年份该行业…"), so

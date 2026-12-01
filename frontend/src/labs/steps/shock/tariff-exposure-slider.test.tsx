@@ -91,9 +91,18 @@ describe("Step 10 exposure-only tariff slider", () => {
     expect((screen.getByRole("slider") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole("status").textContent).toContain("w = 0%");
 
-    // Untaxed goods economy with positive w stays enabled with an explicit default τ = 0% note.
+    // Untaxed goods economy with positive w stays enabled with an explicit default τ = 0% note,
+    // labels 25% without "默认", and resets to 0% (course default).
     rerender(<TariffExposureSlider country="AUS" industry="C29" w={0.2} taxed={false} />);
-    expect((screen.getByRole("slider") as HTMLInputElement).disabled).toBe(false);
+    const slider = screen.getByRole("slider") as HTMLInputElement;
+    expect(slider.disabled).toBe(false);
     expect(screen.getByRole("note").textContent).toContain("默认 τ = 0%");
+    expect(screen.getByRole("button", { name: "25%" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "25% 默认" })).toBeNull();
+    const untaxedReset = screen.getByRole("button", { name: "恢复 0%（课程默认）" }) as HTMLButtonElement;
+    expect(untaxedReset.disabled).toBe(false);
+    fireEvent.click(untaxedReset);
+    expect(slider.value).toBe("0");
+    expect(untaxedReset.disabled).toBe(true);
   });
 });
