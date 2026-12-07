@@ -427,9 +427,10 @@ def compute_observed_industry_trends(
     neg_sva_notes: list[str] = []
     neg_sva_count = 0
     neg_sva_industries: set[str] = set()
-    if "SVA" in work.columns:
-        sva_vals = pd.to_numeric(work["SVA"], errors="coerce")
-        neg_rows = work.loc[sva_vals.lt(0.0), ["country", "industry", "year"]].sort_values(
+    if metric == "3b_VA_GVC_C_share" and "SVA" in work.columns:
+        active_window = work.loc[work["year"].isin([*pre_years, *post_years])]
+        sva_vals = pd.to_numeric(active_window["SVA"], errors="coerce")
+        neg_rows = active_window.loc[sva_vals.lt(0.0), ["country", "industry", "year"]].sort_values(
             ["year", "country", "industry"]
         )
         neg_sva_count = int(len(neg_rows))

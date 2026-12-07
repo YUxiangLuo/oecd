@@ -51,11 +51,12 @@ def country_reference(metric: str, year: int, *, share_of: tuple[str, str] | Non
     path = config.PROCESSED_DIR / f"indicators_country_{year}.csv"
     if not path.exists():
         return None
-    try:
-        df = read_csv_artifact(path).copy()
-    except (OSError, ValueError):
-        return None
-    if "country" not in df.columns:
+    df = read_csv_artifact(path).copy()
+    if (
+        metric in {"country", "year"}
+        or (share_of is not None and any(part in {"country", "year"} for part in share_of))
+        or "country" not in df.columns
+    ):
         return None
     df = df[df["country"].astype(str) != "ROW"]
     if share_of is not None or metric in _SHARES:
@@ -99,12 +100,9 @@ def industry_reference(
     path = config.PROCESSED_DIR / f"indicators_industry_{year}.csv"
     if not path.exists():
         return []
-    try:
-        df = read_csv_artifact(path)
-    except (OSError, ValueError):
-        return []
+    df = read_csv_artifact(path)
     # The key columns are not metrics; selecting them twice would also duplicate columns.
-    if metric in {"country", "industry"} or not {"country", "industry", metric} <= set(df.columns):
+    if metric in {"country", "industry", "year"} or not {"country", "industry", metric} <= set(df.columns):
         return []
     frame = df.loc[df["country"].astype(str) != "ROW", ["country", "industry", metric]].copy()
     # An economy whose industry neither adds value nor buys or sells intermediates has no output there (LUX·A03):

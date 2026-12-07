@@ -1,28 +1,29 @@
 import pandas as pd
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
-from gvcsim import config, data_routes
-from gvcsim.report_reference import industry_reference
+from gvcsim import artifacts, config, data_routes
+from gvcsim.report_reference import country_reference, industry_reference
 
 
 def _industry_csv(path, year=2020):
     rows = [
-        ("CHN", "C26", 50.0),
-        ("USA", "C26", 40.0),
-        ("DEU", "C26", 30.0),
-        ("JPN", "C26", 10.0),
-        ("ROW", "C26", 999.0),
-        ("CHN", "C27", 1.0),
-        ("USA", "C27", 3.0),
-        ("DEU", "C27", 2.0),
-        ("JPN", "C27", None),
+        (year, "CHN", "C26", 50.0),
+        (year, "USA", "C26", 40.0),
+        (year, "DEU", "C26", 30.0),
+        (year, "JPN", "C26", 10.0),
+        (year, "ROW", "C26", 999.0),
+        (year, "CHN", "C27", 1.0),
+        (year, "USA", "C27", 3.0),
+        (year, "DEU", "C27", 2.0),
+        (year, "JPN", "C27", None),
         # An industry with no flows anywhere: every economy ties at 0.
-        ("CHN", "T", 0.0),
-        ("USA", "T", 0.0),
-        ("DEU", "T", 0.0),
+        (year, "CHN", "T", 0.0),
+        (year, "USA", "T", 0.0),
+        (year, "DEU", "T", 0.0),
     ]
-    pd.DataFrame(rows, columns=["country", "industry", "weighted degree"]).to_csv(
+    pd.DataFrame(rows, columns=["year", "country", "industry", "weighted degree"]).to_csv(
         path / f"indicators_industry_{year}.csv", index=False
     )
 
@@ -45,7 +46,11 @@ def test_industry_reference_compares_the_same_industry_across_economies(tmp_path
     # An industry or metric with no readings, or a missing year, gives no reference instead of failing.
     assert industry_reference("weighted degree", 2020, industry="A01_02") == []
     assert industry_reference("no_such_metric", 2020) == []
-    assert industry_reference("country", 2020) == [] and industry_reference("industry", 2020) == []
+    assert (
+        industry_reference("country", 2020) == []
+        and industry_reference("industry", 2020) == []
+        and industry_reference("year", 2020) == []
+    )
     assert industry_reference("weighted degree", 2019) == []
 
 
@@ -105,9 +110,98 @@ def test_industry_distribution_endpoint_validates_years_and_countries(tmp_path, 
         ({"countries": "CHN,USA,DEU,JPN,KOR,FRA"}, "最多查询五个国家的排名"),
         ({"industry": "A01_02"}, "当前数据没有该指标的行业分布"),
         ({"years": "abc"}, "年份格式无效"),
+        ({"years": ","}, "年份格式无效"),
     ):
         with pytest.raises(HTTPException) as error:
             data_routes.indicators_industry_distribution(
                 metric="weighted degree", **{"years": "2020", "industry": None, "countries": "", **kwargs}
             )
         assert error.value.status_code == 422 and error.value.detail == detail
+
+    # metric="year" is rejected with 422 instead of returning key-column distribution
+    with pytest.raises(HTTPException) as year_metric_err:
+        data_routes.indicators_industry_distribution(metric="year", years="2020", industry="C26", countries="CHN")
+    assert year_metric_err.value.status_code == 422
+
+    # Duplicate years and duplicate countries are deduplicated cleanly
+    dedup = data_routes.indicators_industry_distribution(
+        metric="weighted degree",
+        years="2020,2020",
+        industry="C26",
+        countries="CHN,CHN,USA,USA,CHN,CHN",
+    )
+    assert len(dedup["rows"]) == 1
+    assert dedup["rows"][0]["ranks"] == {"CHN": 1, "USA": 2}
+
+    # HTTP Query max_length bounds reject oversized query parameters with 422
+    test_app = FastAPI()
+    test_app.include_router(data_routes.router)
+    client = TestClient(test_app)
+    assert (
+        client.get("/api/indicators/industry-distribution", params={"metric": "year", "years": "2020"}).status_code
+        == 422
+    )
+    assert (
+        client.get("/api/indicators/industry-distribution", params={"metric": "x" * 81, "years": "2020"}).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/api/indicators/industry-distribution",
+            params={"metric": "weighted degree", "years": "2020," * 30},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/api/indicators/industry-distribution",
+            params={"metric": "weighted degree", "years": "2020", "industry": "C" * 41},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/api/indicators/industry-distribution",
+            params={"metric": "weighted degree", "years": "2020", "countries": "CHN," * 25},
+        ).status_code
+        == 422
+    )
+
+
+def test_report_reference_excludes_year_and_propagates_concurrent_read_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+    artifacts.clear_artifact_caches()
+
+    # Missing artifacts return None / [] cleanly
+    assert country_reference("PLv_GVC", 2020) is None
+    assert industry_reference("weighted degree", 2020) == []
+
+    # Country CSV with explicit year column: "year" and "country" are excluded
+    pd.DataFrame(
+        [(2020, "CHN", 3.5), (2020, "USA", 3.1), (2020, "DEU", 3.3)],
+        columns=["year", "country", "PLv_GVC"],
+    ).to_csv(tmp_path / "indicators_country_2020.csv", index=False)
+    assert country_reference("PLv_GVC", 2020) is not None
+    assert country_reference("year", 2020) is None
+    assert country_reference("country", 2020) is None
+    assert country_reference("PLv_GVC", 2020, share_of=("year", "PLv_GVC")) is None
+
+    # Empty / corrupted artifact fails closed with ArtifactContractError instead of returning None / []
+    (tmp_path / "indicators_country_2019.csv").write_text("", encoding="utf-8")
+    (tmp_path / "indicators_industry_2019.csv").write_text("", encoding="utf-8")
+    with pytest.raises(artifacts.ArtifactContractError):
+        country_reference("PLv_GVC", 2019)
+    with pytest.raises(artifacts.ArtifactContractError):
+        industry_reference("weighted degree", 2019)
+
+    # Concurrent file modification OSError from read_csv_artifact propagates fail-closed
+    _industry_csv(tmp_path, year=2020)
+
+    def raise_concurrent_write(_path):
+        raise OSError("cache source changed during content hashing")
+
+    monkeypatch.setattr("gvcsim.report_reference.read_csv_artifact", raise_concurrent_write)
+    with pytest.raises(OSError, match="changed"):
+        country_reference("PLv_GVC", 2020)
+    with pytest.raises(OSError, match="changed"):
+        industry_reference("weighted degree", 2020)

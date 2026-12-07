@@ -1,8 +1,7 @@
 """Routes for the teaching regressions of steps 11–14: the course default model and the workbench's models."""
 
 import logging
-import threading
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query
@@ -30,7 +29,6 @@ from gvcsim.regression.teaching import (
     VERSION,
     Y_COLUMNS,
     country_exposure_overview,
-    group_trends,
 )
 from gvcsim.steps import STEPS
 
@@ -112,28 +110,16 @@ async def teaching_panel(
     return await concurrency.run_sync(read)
 
 
-# The artifact cache returns the same DataFrame object until the file changes, so the trends computed from
-# it are reused instead of recomputed on every step 11–14 mount.
-_GROUP_TRENDS_CACHE: list[tuple[Any, dict]] = []
-_GROUP_TRENDS_LOCK = threading.Lock()
-
-
 @router.get("/api/regression/teaching-groups")
 async def teaching_groups():
     """Taxed vs untaxed mean change of each simulated Y: what steps 11–14 show before the run."""
 
     def read() -> dict:
         panel = _read_csv("panel_teaching.csv")
-        with _GROUP_TRENDS_LOCK:
-            if _GROUP_TRENDS_CACHE and _GROUP_TRENDS_CACHE[0][0] is panel:
-                return _GROUP_TRENDS_CACHE[0][1]
         try:
-            trends = group_trends(panel)
+            return service.teaching_group_trends(panel)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
-        with _GROUP_TRENDS_LOCK:
-            _GROUP_TRENDS_CACHE[:] = [(panel, trends)]
-        return trends
 
     return await concurrency.run_sync(read)
 

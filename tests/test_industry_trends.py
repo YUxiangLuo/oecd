@@ -204,6 +204,17 @@ def test_observed_honest_aggregations_negative_sva_and_idle_exclusion():
     )
     assert fva["excluded_countries"] == ["ROW"]
     assert fva["included_country_count"] == 4
+    # Negative SVA in DEU·H51 (2020) does NOT affect FVA_share or export_exposure_usa (weighted by gross_exports > 0)
+    assert fva["summary"]["negative_sva_count"] == 0
+    assert fva["summary"]["negative_sva_notes"] == []
+    assert all(row["has_negative_sva"] is False for row in fva["industries"])
+    exp_full = industry_trends.compute_observed_industry_trends(
+        panel, exp, country="DEU", metric="export_exposure_usa", post_window="full"
+    )
+    assert exp_full["summary"]["negative_sva_count"] == 0
+    assert exp_full["summary"]["negative_sva_notes"] == []
+    assert all(row["has_negative_sva"] is False for row in exp_full["industries"])
+
     c26_fva_2016 = next(
         p["value"] for row in fva["industries"] if row["industry"] == "C26" for p in row["series"] if p["year"] == 2016
     )
@@ -221,12 +232,15 @@ def test_observed_honest_aggregations_negative_sva_and_idle_exclusion():
     assert deu_gvc_full["summary"]["negative_sva_count"] == 1
     assert deu_gvc_full["summary"]["negative_sva_notes"] == ["DEU·H51 (2020)"]
 
-    # Same DEU H51 is valid in pre_covid (2018-2019), before the 2020 negative SVA
+    # Same DEU H51 is valid in pre_covid (2018-2019), before the 2020 negative SVA: no false negative-SVA notes!
     deu_gvc_pre = industry_trends.compute_observed_industry_trends(
         panel, exp, country="DEU", metric="3b_VA_GVC_C_share", post_window="pre_covid"
     )
     deu_h51_pre = next(row for row in deu_gvc_pre["industries"] if row["industry"] == "H51")
     assert deu_h51_pre["rank_value"] is not None
+    assert deu_h51_pre["has_negative_sva"] is False
+    assert deu_gvc_pre["summary"]["negative_sva_count"] == 0
+    assert deu_gvc_pre["summary"]["negative_sva_notes"] == []
 
     # PLv_GVC global median ignores idle VNM·H51 (9.99) and ROW (7.0): median of CHN(4.0), DEU(3.5), USA(3.2) = 3.5
     plv = industry_trends.compute_observed_industry_trends(
@@ -381,14 +395,62 @@ def test_teaching_industry_trends_goods_vs_services_and_country_filter():
     assert full["summary"]["production"]["goods_minus_services_last"] < 0
     assert json.dumps(full, allow_nan=False)
 
-    # Single-country filter
+    # Single-country filter: Wave 1 (AAA, start_year=2018)
     aaa = teaching.industry_trends(panel, country="aaa")
     assert aaa["country"] == "AAA"
     assert aaa["country_wave"] == 1
     assert aaa["country_taxed"] is True
+    assert aaa["country_start_year"] == 2018
+    assert aaa["pre_years"] == [2016, 2017]
+    assert aaa["post_years"] == [2018, 2019, 2020]
     assert aaa["industry_scope"] == "country"
     assert set(aaa["sector_group_trends"]["trade"]) == {"country_goods", "country_services"}
     assert len(aaa["industries"]) == 4
+
+    # Single-country filter: Wave 2 (BBB, start_year=2019 -> post_years=[2019, 2020], NOT 2018)
+    bbb = teaching.industry_trends(panel, country="BBB")
+    assert bbb["country"] == "BBB"
+    assert bbb["country_wave"] == 2
+    assert bbb["country_taxed"] is True
+    assert bbb["country_start_year"] == 2019
+    assert bbb["pre_years"] == [2016, 2017]
+    assert bbb["post_years"] == [2019, 2020]
+    bbb_c26 = next(row for row in bbb["industries"] if row["industry"] == "C26")
+    bbb_c26_df = panel.loc[(panel["country"] == "BBB") & (panel["industry"] == "C26")]
+    expected_pre = float(bbb_c26_df.loc[bbb_c26_df["year"].isin([2016, 2017]), teaching.Y_COLUMNS["trade"]].mean())
+    expected_post = float(bbb_c26_df.loc[bbb_c26_df["year"].isin([2019, 2020]), teaching.Y_COLUMNS["trade"]].mean())
+    assert bbb_c26["outcomes"]["trade"]["pre_mean"] == pytest.approx(expected_pre)
+    assert bbb_c26["outcomes"]["trade"]["post_mean"] == pytest.approx(expected_post)
+    assert bbb_c26["outcomes"]["trade"]["delta_post"] == pytest.approx(expected_post - expected_pre)
+    bbb_goods = panel.loc[(panel["country"] == "BBB") & panel["industry"].isin(["C26", "C29"])]
+    bbb_goods_by_year = bbb_goods.groupby("year")[teaching.Y_COLUMNS["trade"]].mean()
+    assert bbb["summary"]["trade"]["goods_delta_post"] == pytest.approx(
+        float(bbb_goods_by_year.loc[[2019, 2020]].mean() - bbb_goods_by_year.loc[[2016, 2017]].mean())
+    )
+
+    # Single-country filter: Untaxed (CCC, wave=0 -> post_years=[], post_mean=None, delta_post=None, summary[*_post]=None)
+    ccc = teaching.industry_trends(panel, country="CCC")
+    assert ccc["country"] == "CCC"
+    assert ccc["country_wave"] == 0
+    assert ccc["country_taxed"] is False
+    assert ccc["country_start_year"] is None
+    assert ccc["pre_years"] == [2016, 2017]
+    assert ccc["post_years"] == []
+    for row in ccc["industries"]:
+        for out_key, stats in row["outcomes"].items():
+            assert stats["pre_mean"] is not None, (row["industry"], out_key)
+            assert stats["post_mean"] is None, (row["industry"], out_key)
+            assert stats["delta_post"] is None, (row["industry"], out_key)
+            assert stats["last_value"] is not None, (row["industry"], out_key)
+            assert stats["delta_last"] is not None, (row["industry"], out_key)
+    for out_key, s_vals in ccc["summary"].items():
+        assert s_vals["goods_delta_post"] is None, out_key
+        assert s_vals["services_delta_post"] is None, out_key
+        assert s_vals["goods_minus_services_post"] is None, out_key
+        assert s_vals["goods_delta_last"] is not None, out_key
+        assert s_vals["services_delta_last"] is not None, out_key
+    assert json.dumps(bbb, allow_nan=False)
+    assert json.dumps(ccc, allow_nan=False)
 
     # Rejected countries
     for bad in ("USA", "ROW", "ZZZ"):
@@ -443,13 +505,24 @@ def test_teaching_industry_trends_service_cache_and_mid_read_guard(tmp_path: Pat
         regression_service.teaching_industry_trends()
 
 
-def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db):
+def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db, tmp_path: Path, monkeypatch):
     # Auth required on both endpoints
     anon = TestClient(app)
     assert anon.get("/api/indicators/industry-trends").status_code == 401
     assert anon.get("/api/regression/teaching-industries").status_code == 401
 
     client = _client(teaching_db)
+    has_live_release = (config.PROCESSED_DIR / "panel_industry.csv").is_file()
+    if not has_live_release:
+        obs_panel, obs_exp = _synthetic_observed_panel()
+        teach_panel = _synthetic_teaching_panel()
+        obs_panel.to_csv(tmp_path / "panel_industry.csv", index=False)
+        obs_exp.to_csv(tmp_path / "tariff_exposure_lookup.csv", index=False)
+        teach_panel.to_csv(tmp_path / "panel_teaching.csv", index=False)
+        (tmp_path / "dataset.json").write_text('{"release_id":"' + "a" * 32 + '"}', encoding="utf-8")
+        monkeypatch.setattr(data_routes, "PROCESSED_DIR", tmp_path)
+        monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+
     # Invalid parameters -> 422 (and never echo raw untrusted country input; enforce max_length=20)
     assert client.get("/api/indicators/industry-trends?country=ROW").status_code == 422
     bad_obs = client.get("/api/indicators/industry-trends?country=NOPE")
@@ -466,10 +539,10 @@ def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db):
     assert client.get("/api/regression/teaching-industries?country=" + "A" * 21).status_code == 422
 
     # Only run live artifact assertions when processed release artifacts are present
-    if not (config.PROCESSED_DIR / "panel_industry.csv").is_file():
+    if not has_live_release:
         return
 
-    # Observed global export exposure (excludes ROW and USA)
+    # Observed global export exposure (excludes ROW and USA; zero negative-SVA notes on export_exposure_usa)
     obs_global = client.get(
         "/api/indicators/industry-trends?country=GLOBAL&metric=export_exposure_usa&post_window=pre_covid"
     )
@@ -481,6 +554,8 @@ def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db):
     assert g_body["pre_years"] == [2016, 2017]
     assert g_body["post_years"] == [2018, 2019]
     assert g_body["summary"]["valid_industries"] > 0
+    assert g_body["summary"]["negative_sva_count"] == 0
+    assert g_body["summary"]["negative_sva_notes"] == []
     assert json.dumps(g_body, allow_nan=False)
 
     # Observed USA export_exposure_usa returns clean unavailable_reason
@@ -497,9 +572,11 @@ def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db):
         assert body["country"] == "CHN"
         assert body["metric"] == metric
         assert body["post_years"] == [2018, 2019, 2020]
+        if metric != "3b_VA_GVC_C_share":
+            assert body["summary"]["negative_sva_count"] == 0
         assert json.dumps(body, allow_nan=False)
 
-    # Teaching industries default & single-country
+    # Teaching industries default & single-country (Wave 1, Wave 2, and Untaxed)
     teach_all = client.get("/api/regression/teaching-industries")
     assert teach_all.status_code == 200, teach_all.text
     t_body = teach_all.json()
@@ -517,6 +594,20 @@ def test_http_endpoints_auth_validation_and_real_release_contracts(teaching_db):
     assert tc_body["industry_scope"] == "country"
     assert set(tc_body["sector_group_trends"]["trade"]) == {"country_goods", "country_services"}
     assert json.dumps(tc_body, allow_nan=False)
+
+    countries_resp = client.get("/api/regression/teaching-countries")
+    if countries_resp.status_code == 200:
+        c_items = countries_resp.json().get("countries", [])
+        wave2 = next((item["country"] for item in c_items if item.get("wave") == 2), None)
+        untaxed = next((item["country"] for item in c_items if not item.get("taxed")), None)
+        if wave2:
+            w2_body = client.get(f"/api/regression/teaching-industries?country={wave2}").json()
+            assert w2_body["post_years"] == [y for y in w2_body["years"] if y >= w2_body["country_start_year"]]
+        if untaxed:
+            u_body = client.get(f"/api/regression/teaching-industries?country={untaxed}").json()
+            assert u_body["post_years"] == []
+            assert all(row["outcomes"]["trade"]["post_mean"] is None for row in u_body["industries"])
+            assert u_body["summary"]["trade"]["goods_delta_post"] is None
 
 
 def test_http_endpoints_missing_artifacts_return_404(teaching_db, tmp_path: Path, monkeypatch):

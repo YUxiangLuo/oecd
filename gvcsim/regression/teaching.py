@@ -878,6 +878,19 @@ def country_exposure_overview(panel: pd.DataFrame) -> dict:
     }
 
 
+def _clean_finite(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, Real):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def first_wave_decomposition(panel: pd.DataFrame, depvar: str, coefs: dict[str, float]) -> dict | None:
     """What a fitted model says the first wave's change in Y since before its tariff is made of.
 
@@ -889,9 +902,23 @@ def first_wave_decomposition(panel: pd.DataFrame, depvar: str, coefs: dict[str, 
     columns = getattr(panel, "columns", None)
     if columns is None or not {"year", "entity_id", WAVE_COLUMN, SURPLUS_COLUMN, depvar}.issubset(columns):
         return None
-    years = sorted(int(year) for year in panel["year"].unique())
+    work = panel.loc[panel["country"].astype(str).ne("ROW")] if "country" in columns else panel
+    if work.empty:
+        return None
+    year_numeric = pd.to_numeric(work["year"], errors="coerce")
+    if year_numeric.isna().any():
+        return None
+    year_vals = year_numeric.to_numpy(dtype=float)
+    if not np.isfinite(year_vals).all() or not np.equal(year_vals, np.floor(year_vals)).all():
+        return None
+    ordered = work.assign(year=year_vals.astype(int)).sort_values(["entity_id", "year"])
+    if ordered.duplicated(["entity_id", "year"]).any():
+        return None
+    years = sorted(int(year) for year in ordered["year"].unique())
+    if not years:
+        return None
     try:
-        waves, _, present = _wave_starts_present(panel, years)
+        waves, _, present = _wave_starts_present(ordered, years)
     except (KeyError, ValueError):
         return None
     if not present:
@@ -900,22 +927,51 @@ def first_wave_decomposition(panel: pd.DataFrame, depvar: str, coefs: dict[str, 
     first = waves.eq(1)
     if start is None or not first.any():
         return None
-    ordered = panel.sort_values(["entity_id", "year"])
-    pre = ordered.year.lt(start) & first.loc[ordered.index]
-    last = ordered.year.eq(years[-1]) & first.loc[ordered.index]
-    if not pre.any() or not last.any():
-        return None
 
     def series(name: str) -> pd.Series | None:
         if name in ordered.columns:
-            return ordered[name]
-        base, separator, lag = name.partition("__lag")
-        if separator and lag == "1" and base in ordered.columns:
-            return ordered.groupby("entity_id")[base].shift(1)
+            return pd.to_numeric(ordered[name], errors="coerce").astype(float)
+        base, separator, lag_text = name.partition("__lag")
+        if separator and lag_text.isdigit() and int(lag_text) > 0 and base in ordered.columns:
+            lag_num = int(lag_text)
+            earlier = (
+                ordered[["entity_id", "year", base]]
+                .assign(
+                    year=ordered["year"] + lag_num,
+                    **{base: pd.to_numeric(ordered[base], errors="coerce").astype(float)},
+                )
+                .rename(columns={base: name})
+            )
+            merged = ordered[["entity_id", "year"]].merge(
+                earlier, on=["entity_id", "year"], how="left", validate="one_to_one"
+            )
+            return pd.Series(merged[name].to_numpy(dtype=float), index=ordered.index, dtype=float)
         return None
 
-    def change(values: pd.Series) -> float:
-        return float(values[last].mean() - values[pre].mean())
+    dep_series = pd.to_numeric(ordered[depvar], errors="coerce").astype(float)
+    valid = pd.Series(np.isfinite(dep_series.to_numpy(dtype=float)), index=ordered.index)
+    if "teaching_treated" in ordered.columns:
+        treated_vals = pd.to_numeric(ordered["teaching_treated"], errors="coerce").to_numpy(dtype=float)
+        valid &= np.isfinite(treated_vals)
+
+    resolved: list[tuple[str, float, pd.Series]] = []
+    for name, raw_coef in coefs.items():
+        values = series(name)
+        if values is None:
+            continue
+        clean_coef = _clean_finite(raw_coef)
+        if clean_coef is None:
+            return None
+        valid &= np.isfinite(values.to_numpy(dtype=float))
+        resolved.append((name, clean_coef, values))
+
+    pre = valid & ordered["year"].lt(start) & first.loc[ordered.index]
+    last = valid & ordered["year"].eq(years[-1]) & first.loc[ordered.index]
+    if not pre.any() or not last.any():
+        return None
+
+    def change(values: pd.Series) -> float | None:
+        return _clean_finite(float(values.loc[last].mean() - values.loc[pre].mean()))
 
     from gvcsim.regression.spec import control_term_label
 
@@ -926,32 +982,48 @@ def first_wave_decomposition(panel: pd.DataFrame, depvar: str, coefs: dict[str, 
         except (KeyError, ValueError):
             return name
 
-    observed = change(ordered[depvar])
+    observed = change(dep_series)
+    if observed is None:
+        return None
     x_part = 0.0
     explained = 0.0
     parts: list[dict[str, float | str]] = []
-    for name, coef in coefs.items():
-        values = series(name)
-        if values is None:
-            continue
-        contribution = coef * change(values)
+    for name, coef, values in resolved:
+        delta = change(values)
+        contribution = _clean_finite(coef * delta) if delta is not None else None
+        if contribution is None:
+            return None
         explained += contribution
         if name in X_LAG_COLUMNS.values():
             x_part += contribution
         else:
             parts.append({"name": name, "label": label(name), "change": contribution})
-    terms: list[dict[str, float | str]] = [{"name": "x_terms", "label": "关税 X", "change": x_part}, *parts]
+
+    clean_x_part = _clean_finite(x_part)
+    remainder = _clean_finite(observed - explained)
+    if clean_x_part is None or remainder is None:
+        return None
+
+    x_mean: float | None = None
+    if X_COLUMN in ordered.columns:
+        x_series = pd.to_numeric(ordered[X_COLUMN], errors="coerce").astype(float)
+        x_pre = x_series.loc[pre][np.isfinite(x_series.loc[pre].to_numpy(dtype=float))]
+        x_last = x_series.loc[last][np.isfinite(x_series.loc[last].to_numpy(dtype=float))]
+        if len(x_pre) and len(x_last):
+            x_mean = _clean_finite(float(x_last.mean() - x_pre.mean()))
+
+    terms: list[dict[str, float | str]] = [{"name": "x_terms", "label": "关税 X", "change": clean_x_part}, *parts]
     return {
         "group": "first",
         "wave_start": int(start),
         "year": years[-1],
-        "pre_years": [year for year in years if year < start],
+        "pre_years": sorted(int(year) for year in ordered.loc[pre, "year"].unique()),
         "observed": observed,
         # The first wave's mean X in the last year (0 before the tariff, so also its change), over every industry:
         # the page says what the X part is made of, and a student can multiply it out.
-        "x_mean": change(ordered[X_COLUMN]) if X_COLUMN in ordered.columns else None,
+        "x_mean": x_mean,
         "terms": terms,
-        "remainder": observed - explained,
+        "remainder": remainder,
     }
 
 
@@ -1017,19 +1089,6 @@ def group_trends(panel: pd.DataFrame) -> dict:
 
 class InvalidTeachingCountryError(ValueError):
     """Requested country is outside the teaching regression sample (e.g. USA, ROW, or unknown)."""
-
-
-def _clean_finite(value: Any) -> float | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, Real):
-        number = float(value)
-        return number if math.isfinite(number) else None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def industry_trends(panel: pd.DataFrame, *, country: str | None = None) -> dict[str, Any]:
@@ -1116,6 +1175,10 @@ def industry_trends(panel: pd.DataFrame, *, country: str | None = None) -> dict[
         country_wave = int(waves.loc[country_mask].max())
         country_taxed = bool(taxed_country.loc[country_mask].max())
         country_start_year = starts.get(country_wave)
+        if country_taxed and country_start_year is not None:
+            post_years = [year for year in years if year >= country_start_year]
+        else:
+            post_years = []
         industry_scope = "country"
         for outcome in OUTCOMES:
             col = Y_COLUMNS[outcome]
@@ -1146,8 +1209,12 @@ def industry_trends(panel: pd.DataFrame, *, country: str | None = None) -> dict[
                 for year in post_years
                 if year in by_year.index and (val := _clean_finite(by_year.loc[year])) is not None
             ]
-            pre_mean = _clean_finite(float(np.mean(pre_vals))) if len(pre_vals) == len(pre_years) else None
-            post_mean = _clean_finite(float(np.mean(post_vals))) if len(post_vals) == len(post_years) else None
+            pre_mean = (
+                _clean_finite(float(np.mean(pre_vals))) if (pre_years and len(pre_vals) == len(pre_years)) else None
+            )
+            post_mean = (
+                _clean_finite(float(np.mean(post_vals))) if (post_years and len(post_vals) == len(post_years)) else None
+            )
             last_value = _clean_finite(by_year.loc[last_year]) if last_year in by_year.index else None
             delta_post = (
                 _clean_finite(post_mean - pre_mean) if (pre_mean is not None and post_mean is not None) else None
@@ -1217,7 +1284,11 @@ def industry_trends(panel: pd.DataFrame, *, country: str | None = None) -> dict[
             if len(pre_v) != len(pre_years):
                 return None, None
             base = float(np.mean(pre_v))
-            d_post = _clean_finite(float(np.mean(post_v)) - base) if len(post_v) == len(post_years) else None
+            d_post = (
+                _clean_finite(float(np.mean(post_v)) - base)
+                if (post_years and len(post_v) == len(post_years))
+                else None
+            )
             d_last = _clean_finite(last_v - base) if last_v is not None else None
             return d_post, d_last
 

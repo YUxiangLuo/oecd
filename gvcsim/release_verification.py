@@ -44,8 +44,11 @@ def source_files(root: Path) -> dict[str, str]:
     paths += [
         root / name
         for name in (
+            ".python-version",
             "pyproject.toml",
             "uv.lock",
+            "deploy/gvcsim-api.service",
+            "deploy/nginx-gvcsim.conf",
             "frontend/package.json",
             "frontend/bun.lock",
             "frontend/vite.config.ts",
@@ -79,6 +82,11 @@ def provenance(root: Path) -> dict[str, Any]:
                 "statsmodels",
                 "networkit",
                 "pymrio",
+                "fastapi",
+                "pydantic",
+                "uvicorn",
+                "anyio",
+                "psycopg",
             )
         },
     }
@@ -119,15 +127,36 @@ def verify() -> dict[str, Any]:
     _validate_inputs(root)
     if config.PROCESSED_DIR.resolve(strict=True) != root or provenance(root) != identity:
         raise ValueError("验证期间数据或代码发生变化，请重新运行")
+    blocking_policy = artifacts.publication_policy_metadata()["blocking_kinds"]
+    qc_gate_summaries = [
+        *(artifacts.integrity_check_summary(qc[str(year)], blocking_policy["outputs"]) for year in years),
+        artifacts.integrity_check_summary(qc["regression_inputs"], blocking_policy["regression_inputs"]),
+    ]
+    blocking_checks = [
+        *(check for year in years for check in qc[str(year)] if check.get("kind") in blocking_policy["outputs"]),
+        *(check for check in qc["regression_inputs"] if check.get("kind") in blocking_policy["regression_inputs"]),
+    ]
     checks = [check for items in qc.values() for check in items]
-    passed = all(item["passed"] for item in checks) and all(
-        item["benchmark"].get("benchmark_passed") is True for item in models
+    passed = (
+        all(summary["passed"] for summary in qc_gate_summaries)
+        and all(item["status"] in {"ok", "warning"} for item in models)
+        and all(item["benchmark"].get("benchmark_passed") is True for item in models)
     )
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=config.ROOT, capture_output=True, text=True, check=False)
+    git_commit = commit.stdout.strip() if commit.returncode == 0 else ""
+    git_status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=config.ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    git_dirty = bool(git_status.stdout.strip()) if (git_commit and git_status.returncode == 0) else None
     return {
         "format": FORMAT,
         "verified_at": datetime.now(timezone.utc).isoformat(),
-        "git_commit_at_run": commit.stdout.strip() or None,
+        "git_commit_at_run": git_commit or None,
+        "git_dirty_at_run": git_dirty,
         "provenance": identity,
         "passed": passed,
         "scope": {
@@ -139,9 +168,12 @@ def verify() -> dict[str, Any]:
         },
         "summary": {
             "models": len(models),
+            "models_valid": sum(item["status"] in {"ok", "warning"} for item in models),
             "benchmarks_passed": sum(item["benchmark"].get("benchmark_passed") is True for item in models),
             "qc_checks": len(checks),
             "qc_passed": sum(item["passed"] is True for item in checks),
+            "qc_blocking_checks": len(blocking_checks),
+            "qc_blocking_passed": sum(item["passed"] is True for item in blocking_checks),
         },
         "integrity": integrity,
         "qc": qc,

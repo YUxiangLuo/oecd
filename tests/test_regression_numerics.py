@@ -310,3 +310,72 @@ def test_panelols_gate_rejects_nonfinite_comparison_values(field, value):
 
     with pytest.raises(ValueError, match="非有限"):
         panel._summarize_benchmark(model, own, reference)
+
+
+def test_within_ols_suppresses_wald_f_when_cluster_covariance_is_rank_deficient():
+    from gvcsim.regression.estimation import within_ols
+    from gvcsim.regression.model import PreparedModel
+
+    rng = np.random.default_rng(20261207)
+    # Case 1: q > G - 1 (G=4 clusters, q=5 slopes) -> cluster covariance has rank <= G-1 = 3 < 5
+    n_per_cluster = 15
+    g = 4
+    n = g * n_per_cluster
+    reg_cols = [f"x{i}" for i in range(5)]
+    frame = pd.DataFrame(
+        {
+            "country": np.repeat([f"C{i}" for i in range(g)], n_per_cluster),
+            "year": np.tile(np.arange(n_per_cluster), g),
+            **{col: rng.normal(size=n) for col in reg_cols},
+        }
+    )
+    frame["y"] = sum((i + 1) * frame[col] for i, col in enumerate(reg_cols)) + rng.normal(size=n)
+    model_too_many_slopes = PreparedModel(
+        frame, "y", reg_cols, ["x0"], "country", "year", "country", [], fe_columns=("country",)
+    )
+    res_q_gt_g = within_ols(model_too_many_slopes)
+    assert len(res_q_gt_g.coefs) == 5
+    assert res_q_gt_g.f_stat is None
+    assert res_q_gt_g.f_df is None
+    assert res_q_gt_g.f_p is None
+
+    # Case 2: q <= G - 1 (G=8 clusters, q=2 slopes), but cluster meat matrix has rank 1 < 2
+    # Construct exact OLS residual e orthogonal to 1 and [x0, x1] overall, supported only on C0 and C1
+    # with s_C0 = [1, 1] and s_C1 = [-1, -1], so meat = 2 * s_C0 @ s_C0.T has rank 1 while diag(v) > 0.
+    g2 = 8
+    m = 6
+    clusters = np.repeat([f"C{i}" for i in range(g2)], m)
+    df2 = pd.DataFrame(
+        {
+            "country": clusters,
+            "year": np.tile(np.arange(m), g2),
+            "x0": rng.normal(size=g2 * m),
+            "x1": rng.normal(size=g2 * m),
+        }
+    )
+    df2["x0"] -= df2.groupby("country")["x0"].transform("mean")
+    df2["x1"] -= df2.groupby("country")["x1"].transform("mean")
+    exact_resid = np.zeros(len(df2))
+    for cname, target_score in (("C0", np.array([1.0, 1.0])), ("C1", np.array([-1.0, -1.0]))):
+        mask = df2["country"].eq(cname).to_numpy()
+        # Solve [1, x0, x1].T @ e_c = [0, target_score[0], target_score[1]]
+        basis = np.column_stack([np.ones(m), df2.loc[mask, "x0"].to_numpy(), df2.loc[mask, "x1"].to_numpy()])
+        exact_resid[mask] = np.linalg.lstsq(basis.T, np.array([0.0, *target_score]), rcond=None)[0]
+    df2["y"] = 2.0 * df2["x0"] - 1.0 * df2["x1"] + exact_resid
+    model_singular_v = PreparedModel(
+        df2, "y", ["x0", "x1"], ["x0"], "country", "year", "country", [], fe_columns=("country",)
+    )
+    res_singular = within_ols(model_singular_v)
+    assert all(c.se is not None and c.se > 0 for c in res_singular.coefs)
+    assert res_singular.f_stat is None
+    assert res_singular.f_df is None
+    assert res_singular.f_p is None
+
+    # Case 3: Well-conditioned G=8, q=2 -> finite non-negative f_stat
+    df2["y"] = 2.0 * df2["x0"] - 1.0 * df2["x1"] + rng.normal(size=len(df2))
+    res_ok = within_ols(
+        PreparedModel(df2, "y", ["x0", "x1"], ["x0"], "country", "year", "country", [], fe_columns=("country",))
+    )
+    assert res_ok.f_stat is not None and res_ok.f_stat >= 0.0
+    assert res_ok.f_df == [2, g2 - 1]
+    assert res_ok.f_p is not None and 0.0 <= res_ok.f_p <= 1.0

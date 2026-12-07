@@ -800,3 +800,88 @@ def test_first_wave_decomposition_splits_the_chart_change_by_the_fitted_coeffici
     assert first_wave_decomposition(panel.drop(columns=[WAVE_COLUMN]), Y_COLUMNS["trade"], coefs) is None
     # Root MSE: the residual standard error over the residual degrees of freedom.
     assert result.root_mse is not None and 0 < result.root_mse < result.depvar_within_std
+
+
+def test_first_wave_decomposition_matches_lagged_controls_by_year_and_sanitizes_nonfinite():
+    import json
+    from gvcsim.regression.teaching import first_wave_decomposition
+
+    source = _source(tuple(f"C{i:02}" for i in range(12)))
+    panel = build_teaching_panel(source, _exposure(source))
+    depvar = Y_COLUMNS["trade"]
+    lag_col = f"{EXCHANGE_RATE_COLUMN}__lag1"
+    coefs = {X_LAG_COLUMNS[0]: -0.33, lag_col: 0.005}
+
+    # Drop year 2019 for one first-wave unit (C00_C1): its 2020 row lacks 2019 (year - 1) so it must NOT
+    # borrow 2018 via row .shift(1), and must be excluded from aligned 2020 estimation means.
+    gapped = panel.loc[~(panel["entity_id"].eq("C00_C1") & panel["year"].eq(2019))].copy()
+    # Also inject NaN in depvar on one 2017 row to ensure regressor and depvar pre means align on non-missing rows.
+    gapped.loc[gapped["entity_id"].eq("C00_C2") & gapped["year"].eq(2017), depvar] = np.nan
+
+    split = first_wave_decomposition(gapped, depvar, coefs)
+    assert split is not None
+    # Lag-1 control is missing in 2016, so valid pre-period estimation rows come only from 2017.
+    assert split["pre_years"] == [2017]
+    assert json.dumps(split, allow_nan=False)
+
+    # Manually construct the exact estimation-row oracle via year + 1 merge
+    earlier = (
+        gapped[["entity_id", "year", EXCHANGE_RATE_COLUMN]]
+        .assign(year=gapped["year"] + 1)
+        .rename(columns={EXCHANGE_RATE_COLUMN: lag_col})
+    )
+    merged = gapped.merge(earlier, on=["entity_id", "year"], how="left", validate="one_to_one")
+    valid = merged[depvar].notna() & merged[X_LAG_COLUMNS[0]].notna() & merged[lag_col].notna()
+    first_valid = merged.loc[valid & merged[WAVE_COLUMN].eq(1)]
+    pre_rows = first_valid.loc[first_valid["year"].lt(2018)]
+    last_rows = first_valid.loc[first_valid["year"].eq(2020)]
+    assert "C00_C1" not in set(last_rows["entity_id"])
+    assert "C00_C2" not in set(pre_rows["entity_id"])
+
+    expected_obs = float(last_rows[depvar].mean() - pre_rows[depvar].mean())
+    expected_x = coefs[X_LAG_COLUMNS[0]] * float(last_rows[X_LAG_COLUMNS[0]].mean() - pre_rows[X_LAG_COLUMNS[0]].mean())
+    expected_lag = coefs[lag_col] * float(last_rows[lag_col].mean() - pre_rows[lag_col].mean())
+    assert split["observed"] == pytest.approx(expected_obs)
+    assert split["terms"][0]["change"] == pytest.approx(expected_x)
+    assert split["terms"][1]["change"] == pytest.approx(expected_lag)
+    assert split["remainder"] == pytest.approx(expected_obs - expected_x - expected_lag)
+
+    # Non-finite coefs or non-finite X_COLUMN never leak NaN/Inf
+    assert first_wave_decomposition(panel, depvar, {X_LAG_COLUMNS[0]: float("nan")}) is None
+    assert first_wave_decomposition(panel, depvar, {X_LAG_COLUMNS[0]: float("inf")}) is None
+    inf_x = panel.copy()
+    inf_x[X_COLUMN] = np.inf
+    lag_only_split = first_wave_decomposition(inf_x, depvar, {X_LAG_COLUMNS[1]: -0.22})
+    assert lag_only_split is not None
+    assert lag_only_split["x_mean"] is None
+    assert json.dumps(lag_only_split, allow_nan=False)
+
+
+def test_group_trends_cache_lives_in_service_and_clears_with_result_cache(monkeypatch):
+    import asyncio
+    from gvcsim import regression_routes
+    from gvcsim.regression import service
+
+    assert not hasattr(regression_routes, "_GROUP_TRENDS_CACHE")
+    panel = build_teaching_panel(_source(("AAA", "BBB", "CCC", "DDD", "EEE", "FFF")), _exposure(_source()))
+    calls = 0
+    real_group_trends = service.group_trends
+
+    def spy_group_trends(df):
+        nonlocal calls
+        calls += 1
+        return real_group_trends(df)
+
+    monkeypatch.setattr(service, "group_trends", spy_group_trends)
+    monkeypatch.setattr(regression_routes, "_read_csv", lambda _name: panel)
+    service.clear_result_cache()
+
+    first = asyncio.run(regression_routes.teaching_groups())
+    second = asyncio.run(regression_routes.teaching_groups())
+    assert first == second
+    assert calls == 1
+
+    service.clear_result_cache()
+    assert service._GROUP_TRENDS_CACHE == []
+    asyncio.run(regression_routes.teaching_groups())
+    assert calls == 2

@@ -361,17 +361,26 @@ def within_ols(model: PreparedModel, prepared=None) -> RegressionResult:
     slope_index = [i for i, name in enumerate(names) if name != CONSTANT]
     f_stat = f_p = None
     f_df = None
-    if slope_index:
+    if slope_index and len(slope_index) <= len(groups) - 1:
         b = beta[slope_index]
         v = covariance[np.ix_(slope_index, slope_index)]
         try:
-            f_value = float(b @ np.linalg.solve(v, b)) / len(slope_index)
+            eigvals = np.linalg.eigvalsh(v)
         except np.linalg.LinAlgError:
-            f_value = math.nan
-        if math.isfinite(f_value):
-            f_stat = f_value
-            f_df = [len(slope_index), len(groups) - 1]
-            f_p = float(stats.f.sf(f_value, len(slope_index), len(groups) - 1))
+            eigvals = None
+        if (
+            eigvals is not None
+            and np.isfinite(eigvals).all()
+            and float(eigvals[0]) > 1e-12 * max(float(eigvals[-1]), 0.0)
+        ):
+            try:
+                f_value = float(b @ np.linalg.solve(v, b)) / len(slope_index)
+            except np.linalg.LinAlgError:
+                f_value = math.nan
+            if math.isfinite(f_value) and f_value >= 0.0:
+                f_stat = f_value
+                f_df = [len(slope_index), len(groups) - 1]
+                f_p = float(stats.f.sf(f_value, len(slope_index), len(groups) - 1))
     if model.support and model.support.suppress_inference:
         coefs = [coef.without_inference() for coef in coefs]
         constant = constant.without_inference() if constant else None

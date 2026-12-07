@@ -24,6 +24,7 @@ from gvcsim.regression.teaching import (
     VERSION,
     available_baselines,
     first_wave_decomposition,
+    group_trends,
     industry_trends,
     model_snapshot,
     variable_catalog,
@@ -56,6 +57,8 @@ def clear_result_cache() -> None:
         _DEFAULT_RUN_CACHE.clear()
     with _OVERVIEW_LOCK:
         _COUNTRY_OVERVIEW_CACHE.clear()
+    with _GROUP_TRENDS_LOCK:
+        _GROUP_TRENDS_CACHE.clear()
     with _INDUSTRY_TRENDS_LOCK:
         _INDUSTRY_TRENDS_CACHE.clear()
 
@@ -126,11 +129,13 @@ def _regression_preflight(result: dict[str, Any]) -> dict[str, Any]:
 
 
 _COUNTRY_OVERVIEW_CACHE: list[tuple[Any, dict]] = []
+_GROUP_TRENDS_CACHE: list[tuple[Any, dict]] = []
 _INDUSTRY_TRENDS_CACHE: OrderedDict[tuple[str, str, FileState | None, FileState, str], dict[str, Any]] = OrderedDict()
 _INDUSTRY_TRENDS_CACHE_SIZE = 128
 
 
 _OVERVIEW_LOCK = threading.Lock()
+_GROUP_TRENDS_LOCK = threading.Lock()
 _INDUSTRY_TRENDS_LOCK = threading.Lock()
 
 
@@ -142,6 +147,16 @@ def _cached_on_panel(cache: list[tuple[Any, dict]], panel: Any, build: Any) -> d
             return cache[0][1]
         value = build(panel)
         cache[:] = [(panel, value)]
+        return value
+
+
+def teaching_group_trends(panel: Any) -> dict[str, Any]:
+    """Compute and cache taxed vs untaxed group trends for one cached panel DataFrame instance."""
+    with _GROUP_TRENDS_LOCK:
+        if _GROUP_TRENDS_CACHE and _GROUP_TRENDS_CACHE[0][0] is panel:
+            return _GROUP_TRENDS_CACHE[0][1]
+        value = group_trends(panel)
+        _GROUP_TRENDS_CACHE[:] = [(panel, value)]
         return value
 
 
