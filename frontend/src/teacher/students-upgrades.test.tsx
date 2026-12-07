@@ -333,4 +333,82 @@ describe("StudentsTab Phase D upgrades", () => {
       spies.forEach((spy) => spy.mockRestore());
     }
   });
+
+  test("prunes invisible selectedIds on filter change so selecting 200 students never blocks row #201", async () => {
+    const bigCohort = Array.from({ length: 205 }, (_, idx) => makeRow(idx + 1, {
+      username: `u${idx + 1}`,
+      display_name: `批量学生${idx + 1}`,
+      enrollments: [{
+        term_id: 1,
+        term_name: "2026 秋",
+        class_id: idx < 200 ? 11 : 12,
+        class_name: idx < 200 ? "国贸1班" : "国贸2班",
+      }],
+    }));
+    const spies = [
+      spyOn(api.classroom, "students").mockResolvedValue({ students: bigCohort }),
+      spyOn(api.classroom, "semesters").mockResolvedValue({ semesters }),
+    ];
+    const toasts: string[] = [];
+    const onToast = (event: Event) => toasts.push(String((event as CustomEvent<{ message: string }>).detail.message));
+    window.addEventListener("gvcsim-toast", onToast);
+
+    try {
+      render(<StudentsTab />);
+      await screen.findByText("批量学生1");
+      fireEvent.click(screen.getByRole("button", { name: "批量分班" }));
+      fireEvent.click(screen.getByRole("button", { name: "全选当前列表（前 200 人）" }));
+      expect(screen.getByRole("region", { name: "批量分班操作栏" }).textContent).toContain("已选 200 名学生");
+
+      toasts.length = 0;
+      fireEvent.change(screen.getByLabelText("筛选学期"), { target: { value: "1" } });
+      fireEvent.change(screen.getByLabelText("筛选班级"), { target: { value: "12" } });
+      await waitFor(() => expect(screen.getByRole("region", { name: "批量分班操作栏" }).textContent).toContain("已选 0 名学生（当前列表 5 人）"));
+
+      const checkbox201 = screen.getByLabelText("选择学生：批量学生201（u201）") as HTMLInputElement;
+      fireEvent.click(checkbox201);
+      expect(checkbox201.checked).toBe(true);
+      expect(toasts).toEqual([]);
+      expect(screen.getByRole("region", { name: "批量分班操作栏" }).textContent).toContain("已选 1 名学生");
+
+      // Clearing class filter does not resurrect the pruned 200 hidden selections
+      fireEvent.change(screen.getByLabelText("筛选班级"), { target: { value: "" } });
+      await waitFor(() => expect(screen.getByRole("region", { name: "批量分班操作栏" }).textContent).toContain("已选 1 名学生（当前列表 205 人）"));
+    } finally {
+      window.removeEventListener("gvcsim-toast", onToast);
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  test("truncates search input to 200 Unicode code points and clears exportError on filter change or refresh", async () => {
+    const exportSpy = spyOn(api.classroom, "exportStudentsCsv").mockRejectedValue(new Error("CSV 导出失败"));
+    const spies = [
+      exportSpy,
+      spyOn(api.classroom, "students").mockResolvedValue({ students: rows }),
+      spyOn(api.classroom, "semesters").mockResolvedValue({ semesters }),
+    ];
+    try {
+      render(<StudentsTab />);
+      await screen.findByText("甲同学");
+
+      fireEvent.click(screen.getByRole("button", { name: "导出 CSV" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("CSV 导出失败");
+
+      // Search input slices at 200 Unicode code points (preserving astral pairs) and clears exportError
+      const search = screen.getByRole("textbox", { name: "搜索" }) as HTMLInputElement;
+      fireEvent.change(search, { target: { value: "😀".repeat(205) } });
+      expect([...search.value].length).toBe(200);
+      expect(search.value).toBe("😀".repeat(200));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+      // Clear search, trigger exportError again, and verify 刷新列表 clears it
+      fireEvent.change(search, { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "导出 CSV" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "刷新列表" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
 });

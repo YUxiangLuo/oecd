@@ -2,7 +2,7 @@ import { mockReports } from "./report-api-fixture";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "../api";
-import type { AcademicSemester, StudentRow } from "../types";
+import type { AcademicSemester, StudentRow, TeacherReportSummary } from "../types";
 import { INITIAL_PASSWORD_HINT, TeacherDashboard, teacherDocumentTitle } from "./index";
 import { FIRST_STEP_HINT, STARTED_HINT, VALID_ACTIVITY_HINT } from "./students";
 import { TeacherReviewGuardProvider } from "./review-guard";
@@ -158,6 +158,54 @@ test("教学概览 is first in navigation while 学生与进度 remains the defa
     expect((screen.getByLabelText("筛选班级") as HTMLSelectElement).value).toBe("7");
     expect(screen.getByText("甲同学")).toBeTruthy();
     expect(screen.queryByText("乙同学")).toBeNull();
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+  }
+});
+
+test("clicking 去评阅 → in 教学概览 opens 报告评阅 with active semesterId, classId, and pending filter", async () => {
+  const semester: AcademicSemester = {
+    id: 3, name: "2026 秋", is_active: true, created_at: "2026-09-01T00:00:00Z", student_count: 2,
+    classes: [
+      { id: 7, term_id: 3, name: "国贸1班", is_active: true, created_at: "2026-09-01T00:00:00Z", student_count: 1 },
+      { id: 8, term_id: 3, name: "国贸2班", is_active: true, created_at: "2026-09-01T00:00:00Z", student_count: 1 },
+    ],
+  };
+  const students: StudentRow[] = [
+    { ...row, id: 1, username: "s1", display_name: "一班学生", report_state: "pending", verified_completed_count: 15, verified_completed_steps: Array.from({ length: 15 }, (_, i) => i + 1), enrollments: [{ term_id: 3, term_name: "2026 秋", class_id: 7, class_name: "国贸1班" }] },
+    { ...row, id: 2, username: "s2", display_name: "二班学生", report_state: "pending", verified_completed_count: 15, verified_completed_steps: Array.from({ length: 15 }, (_, i) => i + 1), enrollments: [{ term_id: 3, term_name: "2026 秋", class_id: 8, class_name: "国贸2班" }] },
+  ];
+  const reportRows: TeacherReportSummary[] = [
+    { account_id: 1, username: "s1", display_name: "一班学生", student_no: "", enrollments: students[0].enrollments, state: "pending", score: null, updated_at: "2026-10-01T00:00:00Z", submitted_at: "2026-10-01T00:01:00Z", report_outdated: false },
+    { account_id: 2, username: "s2", display_name: "二班学生", student_no: "", enrollments: students[1].enrollments, state: "pending", score: null, updated_at: "2026-10-01T00:00:00Z", submitted_at: "2026-10-01T00:01:00Z", report_outdated: false },
+  ];
+  const reportsMock = mockReports(reportRows);
+  const spies = [
+    reportsMock,
+    spyOn(api.classroom, "students").mockResolvedValue({ students }),
+    spyOn(api.classroom, "semesters").mockResolvedValue({ semesters: [semester] }),
+    spyOn(api, "steps").mockResolvedValue({ stages: {}, steps: [] }),
+  ];
+  try {
+    render(<TeacherReviewGuardProvider><TeacherDashboard user={teacher} /></TeacherReviewGuardProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /^教学概览/ }));
+    await screen.findByText("待评阅报告");
+    fireEvent.change(screen.getByLabelText("筛选学期"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("筛选班级"), { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "去评阅 →" }));
+
+    await waitFor(() => expect(document.title).toBe(teacherDocumentTitle("reports")));
+    expect((await screen.findByLabelText("筛选学期") as HTMLSelectElement).value).toBe("3");
+    expect((screen.getByLabelText("筛选班级") as HTMLSelectElement).value).toBe("7");
+    expect(await screen.findByRole("button", { name: "评阅报告：一班学生" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "评阅报告：二班学生" })).toBeNull();
+
+    // Navigating to 学生与进度 and later clicking sidebar 报告评阅 opens unfiltered reports
+    fireEvent.click(screen.getByRole("button", { name: /^学生与进度/ }));
+    await waitFor(() => expect(document.title).toBe(teacherDocumentTitle("students")));
+    fireEvent.click(screen.getByRole("button", { name: /^报告评阅/ }));
+    expect((await screen.findByLabelText("筛选学期") as HTMLSelectElement).value).toBe("");
+    expect(await screen.findByRole("button", { name: "评阅报告：二班学生" })).toBeTruthy();
   } finally {
     spies.forEach((spy) => spy.mockRestore());
   }

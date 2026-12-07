@@ -247,9 +247,10 @@ describe("OverviewTab", () => {
       expect(screen.getByText("未分班学生")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "未分班学生" })).toBeNull();
 
-      // Pending reports shortcut jumps to reports tab
+      // Pending reports shortcut jumps to reports tab with current filters
       fireEvent.click(screen.getByRole("button", { name: "去评阅 →" }));
       expect(onGoToReports).toHaveBeenCalledTimes(1);
+      expect(onGoToReports).toHaveBeenLastCalledWith({ semesterId: null, classId: null, state: "pending" });
 
       // Export scoped CSV
       fireEvent.change(screen.getByLabelText("筛选学期"), { target: { value: "1" } });
@@ -257,6 +258,11 @@ describe("OverviewTab", () => {
       await waitFor(() => expect(api.classroom.exportStudentsCsv).toHaveBeenCalledWith({ term_id: 1, class_id: null }));
       expect(downloadedName).toBe("学生进度与成绩-全部-20261201.csv");
       expect(toasts).toContain("已导出当前范围 3 名学生的进度与成绩 CSV");
+
+      // Filtering by class and clicking 去评阅 → forwards both semesterId and classId
+      fireEvent.change(screen.getByLabelText("筛选班级"), { target: { value: "11" } });
+      fireEvent.click(screen.getByRole("button", { name: "去评阅 →" }));
+      expect(onGoToReports).toHaveBeenLastCalledWith({ semesterId: 1, classId: 11, state: "pending" });
     } finally {
       window.removeEventListener("gvcsim-toast", onToast);
       URL.createObjectURL = originalCreateUrl;
@@ -281,6 +287,46 @@ describe("OverviewTab", () => {
       studentsSpy.mockRestore();
       semestersSpy.mockRestore();
       stepsSpy.mockRestore();
+    }
+  });
+
+  test("counts 15 步全完成 using verified_completed_count === verified_total_steps and clears exportError on filter/refresh", async () => {
+    // Student 1 submitted step 15 before an earlier quiz was updated: step 15 is in verified_completed_steps,
+    // but verified_completed_count is 14/15, so 15 步全完成 must be 0 (not 1).
+    const students = [
+      makeStudent(1, {
+        verified_completed_count: 14,
+        verified_total_steps: 15,
+        verified_completed_steps: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15],
+        report_state: "pending",
+        enrollments: [{ term_id: 1, term_name: "2026 秋", class_id: 11, class_name: "国贸1班" }],
+      }),
+    ];
+    const exportSpy = spyOn(api.classroom, "exportStudentsCsv").mockRejectedValue(new Error("导出服务繁忙"));
+    const spies = [
+      exportSpy,
+      spyOn(api.classroom, "students").mockResolvedValue({ students }),
+      spyOn(api.classroom, "semesters").mockResolvedValue({ semesters: semestersFixture }),
+      spyOn(api, "steps").mockResolvedValue({ stages: {}, steps: [] }),
+    ];
+    try {
+      render(<OverviewTab />);
+      expect(await screen.findByText("15 步全完成 0 人")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "导出当前范围 CSV" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("导出服务繁忙");
+
+      // Changing semester filter clears exportError
+      fireEvent.change(screen.getByLabelText("筛选学期"), { target: { value: "1" } });
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+      // Trigger export error again, then clear via 刷新数据
+      fireEvent.click(screen.getByRole("button", { name: "导出当前范围 CSV" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
     }
   });
 });

@@ -175,9 +175,13 @@ export function StudentProgressModal({
                         {item.length} / 最低 {item.min_length} 字
                       </StatusPill>
                     </div>
-                    <p className={item.preview ? "progress-reflection-preview" : "muted"}>
-                      {item.preview || "尚未填写"}
-                    </p>
+                    {item.preview ? (
+                      <ScrollableRegion className="progress-reflection-preview" label={`${item.label}内容预览`}>
+                        {item.preview}
+                      </ScrollableRegion>
+                    ) : (
+                      <p className="muted">尚未填写</p>
+                    )}
                   </div>
                 ))}
               </div>

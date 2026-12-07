@@ -59,6 +59,7 @@ export const RUBRIC_TIERS = [
   { label: "优 24", value: 24 },
   { label: "良 20", value: 20 },
   { label: "中 16", value: 16 },
+  { label: "0 分", value: 0 },
 ] as const;
 
 export const QUICK_FEEDBACK_CHIPS = [
@@ -145,10 +146,18 @@ function scrollPaneToTop(node: HTMLElement | null) {
   if (pane) pane.scrollTop = 0;
 }
 
-export function ReportsTab({ user, initialReview, onGraded, onRefresh, onReturn }: {
+export type ReportListFilter = {
+  semesterId?: number | null;
+  classId?: number | null;
+  state?: Filter;
+};
+
+export function ReportsTab({ user, initialReview, initialFilter, onGraded, onRefresh, onReturn }: {
   user: AuthUser;
   /** Open this report first (from the student table), moving through `queue` with 上一份/下一份. */
   initialReview?: { accountId: number; queue: number[] };
+  /** Initial list filter when jumping from 教学概览's 待评阅报告 card. */
+  initialFilter?: ReportListFilter;
   onGraded?: () => void;
   onRefresh?: () => void;
   /** Leaving a review opened from 学生与进度 goes back there (where the teacher came from), not to this list. */
@@ -158,11 +167,22 @@ export function ReportsTab({ user, initialReview, onGraded, onRefresh, onReturn 
   const [openAccountId, setOpenAccountId] = useState<number | null>(initialReview?.accountId ?? null);
   // The list as it was when a review opened: 上一份/下一份 follow it even as saved reports leave the filter.
   const [queue, setQueue] = useState<number[]>(initialReview?.queue ?? []);
-  const [filter, setFilter] = useState<Filter>("pending");
+  const [filter, setFilter] = useState<Filter>(initialFilter?.state ?? "pending");
   const [query, setQuery] = useState("");
-  const [semesterId, setSemesterId] = useState<number | null>(null);
-  const [classId, setClassId] = useState<number | null>(null);
+  const [semesterId, setSemesterId] = useState<number | null>(initialFilter?.semesterId ?? null);
+  const [classId, setClassId] = useState<number | null>(initialFilter?.classId ?? null);
   const [page, setPage] = useState(1);
+  const appliedInitialFilter = useRef(initialFilter);
+  useEffect(() => {
+    if (appliedInitialFilter.current === initialFilter) return;
+    appliedInitialFilter.current = initialFilter;
+    if (!initialFilter) return;
+    setFilter(initialFilter.state ?? "pending");
+    setSemesterId(initialFilter.semesterId ?? null);
+    setClassId(initialFilter.classId ?? null);
+    setQuery("");
+    setPage(1);
+  }, [initialFilter]);
   const request = { state: filter, term_id: semesterId, class_id: classId, q: query, page, page_size: 25 };
   // Counts completed list loads, so focus can wait for the list refreshed after a review.
   const [loads, setLoads] = useState(0);
@@ -270,7 +290,7 @@ export function ReportsTab({ user, initialReview, onGraded, onRefresh, onReturn 
           onSemesterChange={(value) => { setSemesterId(value); setPage(1); }}
           onClassChange={(value) => { setClassId(value); setPage(1); }}
         />
-        <SearchInput value={query} onChange={(value) => { setQuery(value.slice(0, 200)); setPage(1); }} placeholder="搜索姓名、用户名或学号" />
+        <SearchInput value={query} onChange={(value) => { setQuery([...value].slice(0, 200).join("")); setPage(1); }} placeholder="搜索姓名、用户名或学号" />
         <div className="toolbar-actions">
           <button type="button" onClick={reload}>刷新列表</button>
         </div>
@@ -288,7 +308,7 @@ export function ReportsTab({ user, initialReview, onGraded, onRefresh, onReturn 
             <td><ReportRowAction report={report} onOpen={() => open(report.account_id)} /></td>
           </tr>)}
         </tbody></table>
-        {data && shown.length === 0 && <EmptyState icon="📝" {...reportsEmptyState((data.overall.pending + data.overall.graded), filter, Boolean(needle) || semesterId != null, pendingElsewhere)} />}
+        {data && shown.length === 0 && <EmptyState icon="📝" {...reportsEmptyState((data.overall.pending + data.overall.graded), filter, Boolean(needle) || semesterId != null || classId != null, pendingElsewhere)} />}
       </ScrollableRegion>
       {data && <nav className="toolbar report-pagination" aria-label="报告分页">
         <span className="muted">共 {data.total} 份 · 第 {currentPage} / {pages} 页，每页 {data.page_size} 份</span>
@@ -344,6 +364,7 @@ function ReportView({ accountId, queue, grader, semesters, backLabel = BACK_TO_L
     onPrevious={position?.previous != null ? () => onMove(position.previous!, false) : undefined}
     onNext={position?.next != null ? (changed) => onMove(position.next!, changed) : undefined}
     initialDraft={draft ?? undefined}
+    onDiscardDraft={() => setDraft(null)}
     guardOwnedByParent
     onReload={(current) => {
       setDraft(current);
@@ -373,7 +394,7 @@ export function GradePrintSummary({ data, score, feedback, dirty, grader }: {
   );
 }
 
-export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LIST, onBack, onReload, initialDraft, position, onPrevious, onNext, guardOwnedByParent = false }: {
+export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LIST, onBack, onReload, initialDraft, onDiscardDraft, position, onPrevious, onNext, guardOwnedByParent = false }: {
   data: TeacherReport;
   grader: string;
   /** The back button names where it goes: the list, or 学生与进度 for a report opened from there. */
@@ -384,6 +405,8 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   onReload: (draft: GradeDraft) => void;
   /** Score and feedback typed before reloading a newer version of this report. */
   initialDraft?: GradeDraft;
+  /** Clear parent-retained draft when adopting the server's saved review. */
+  onDiscardDraft?: () => void;
   /** A parent retaining this draft during reloads clears its guard only when the report closes. */
   guardOwnedByParent?: boolean;
   /** Where this report sits in the list it was opened from (第 k / n 份). */
@@ -394,24 +417,46 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
 }) {
   const initialScore = data.score == null ? "" : String(data.score);
   const [score, setScore] = useState(initialDraft?.score ?? initialScore);
+  const scoreValueRef = useRef(score);
+  scoreValueRef.current = score;
   const [feedback, setFeedback] = useState(initialDraft?.feedback ?? data.feedback);
   const [feedbackCut, setFeedbackCut] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflictError, setConflictError] = useState<string | null>(null);
   const [scoreError, setScoreError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [adoptedReview, setAdoptedReview] = useState(false);
   const [rubricOpen] = useState(rubricStartsOpen);
+  const rubricWasOpenRef = useRef(rubricOpen);
   const [subscores, setSubscores] = useState<RubricSubscores>(EMPTY_SUBSCORES);
   const subscoresRef = useRef<RubricSubscores>(EMPTY_SUBSCORES);
-  const resetSubscores = () => {
+  const preRubricScoreRef = useRef<string | null>(null);
+  const clearSubscores = () => {
     subscoresRef.current = EMPTY_SUBSCORES;
+    preRubricScoreRef.current = null;
     setSubscores(EMPTY_SUBSCORES);
   };
   const reviewGuard = useTeacherReviewGuard();
-  // Always clear rubric sub-scores when switching reports or reloading a newer revision.
+  const revisionKey = `${data.account_id}\0${data.updated_at}`;
+  const prevRevisionRef = useRef(revisionKey);
+  // Always clear rubric sub-scores and transient error/conflict state when switching reports or reloading a newer revision.
   useEffect(() => {
-    resetSubscores();
+    clearSubscores();
+    setStale(false);
+    setConflictError(null);
+    setAdoptedReview(false);
+    setSaveError(null);
+    setScoreError(null);
+    setFeedbackCut(false);
+    if (prevRevisionRef.current !== revisionKey) {
+      prevRevisionRef.current = revisionKey;
+      const nextScore = initialDraft?.score ?? (data.score == null ? "" : String(data.score));
+      const nextFeedback = initialDraft?.feedback ?? data.feedback;
+      scoreValueRef.current = nextScore;
+      setScore(nextScore);
+      setFeedback(nextFeedback);
+    }
   }, [data.account_id, data.updated_at]);
   const ratedRubricCount = subscores.filter((value) => value != null).length;
   const rubricSum = subscores.reduce<number>((sum, value) => sum + (value ?? 0), 0);
@@ -426,15 +471,28 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   };
   const updateSubscore = (index: number, raw: number) => {
     const clamped = Math.max(0, Math.min(25, Math.round(raw)));
+    if (preRubricScoreRef.current == null && subscoresRef.current.every((value) => value == null)) {
+      preRubricScoreRef.current = scoreValueRef.current;
+    }
     const next: RubricSubscores = [...subscoresRef.current] as RubricSubscores;
     next[index] = clamped;
     subscoresRef.current = next;
     const nextTotal = String(next.reduce<number>((sum, value) => sum + (value ?? 0), 0));
+    scoreValueRef.current = nextTotal;
     setSubscores(next);
     setScore(nextTotal);
     setScoreError(null);
     setSaveError(null);
     reviewGuard.publish({ dirty: nextTotal !== initialScore || feedback !== data.feedback, saving: false });
+  };
+  const handleClearRubric = () => {
+    const restoredScore = preRubricScoreRef.current ?? initialScore;
+    clearSubscores();
+    scoreValueRef.current = restoredScore;
+    setScore(restoredScore);
+    setScoreError(null);
+    setSaveError(null);
+    reviewGuard.publish({ dirty: restoredScore !== initialScore || feedback !== data.feedback, saving: false });
   };
   const appendFeedbackChip = (text: string) => {
     const { next, cut, added } = appendFeedbackText(feedback, text);
@@ -461,7 +519,16 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
   const scoreRef = useRef<HTMLInputElement>(null);
   const rubricRef = useRef<HTMLDetailsElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
-  const saveErrorRef = useModalErrorFocus(saveError);
+  const bannerError = stale ? conflictError : saveError;
+  const saveErrorRef = useModalErrorFocus(bannerError);
+  const syncRubricExpand = (isOpen: boolean) => {
+    const wasOpen = rubricWasOpenRef.current;
+    rubricWasOpenRef.current = isOpen;
+    if (isOpen && !wasOpen) {
+      const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      rubricRef.current?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+    }
+  };
   useLayoutEffect(() => {
     const split = splitRef.current;
     const pane = split?.closest<HTMLElement>(".teacher-main");
@@ -515,6 +582,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
     reviewGuard.publish({ dirty, saving: true });
     setSaving(true);
     setSaveError(null);
+    setConflictError(null);
     setScoreError(null);
     api.classroom.grade(data.account_id, numeric, feedback.trim(), data.updated_at).then(() => {
       showToast(`已保存对 ${data.display_name} 的评阅：${numeric} 分`);
@@ -530,8 +598,10 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
       if (conflict) {
         // One message: what changed (from the server) and what to do about it.
         const reason = userFacingRequestError(cause, "没有保存");
-        setSaveError(`${reason}${/[。！？.!?]$/.test(reason) ? "" : "。"}${STALE_REVIEW_HINT}`);
+        setConflictError(`${reason}${/[。！？.!?]$/.test(reason) ? "" : "。"}${STALE_REVIEW_HINT}`);
+        setSaveError(null);
       } else {
+        setConflictError(null);
         setSaveError(userFacingRequestError(cause, "保存失败"));
       }
     });
@@ -559,7 +629,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
         <span className="muted">{data.enrollments.map((item) => enrollmentLabel(item, semesters)).join("；") || "未分班"} · 提交于 {fmtTime(data.submitted_at)}</span>
         <button type="button" className="secondary sm review-print" onClick={() => window.print()}>打印</button>
       </div>
-      {data.report_outdated && <p className="muted">{OUTDATED_REPORT_NOTE}</p>}
+      {data.report_outdated && <p className="muted review-outdated-note">{OUTDATED_REPORT_NOTE}</p>}
       {/* Paper only (teacher.css): the grading panel is not printed, so the review goes on top of the report, read-only. */}
       <GradePrintSummary data={data} score={score} feedback={feedback} dirty={dirty} grader={grader} />
       <div ref={splitRef} className="grade-split">
@@ -582,15 +652,21 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
             {savedElsewhere && (
               <div className="grade-current" role="group" aria-label="服务器上当前的评阅">
                 <b>服务器上当前的评阅：{data.score} 分</b>
-                {data.feedback ? <p className="grade-current-feedback">{data.feedback}</p> : <p className="muted">（无评语）</p>}
+                {data.feedback ? (
+                  <ScrollableRegion className="grade-current-feedback" label="服务器上当前的评语">
+                    {data.feedback}
+                  </ScrollableRegion>
+                ) : <p className="muted">（无评语）</p>}
                 <button type="button" className="secondary sm" disabled={saving} onClick={() => {
+                  scoreValueRef.current = initialScore;
                   setScore(initialScore);
                   setFeedback(data.feedback);
-                  resetSubscores();
+                  clearSubscores();
                   setAdoptedReview(true);
                   setFeedbackCut(false);
                   setScoreError(null);
                   setSaveError(null);
+                  onDiscardDraft?.();
                   reviewGuard.publish({ dirty: false, saving: false });
                 }}>改用这份评阅</button>
               </div>
@@ -620,9 +696,24 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
               </div>
             </details>
             {/* After the 评语 box, so an open rubric never pushes the box out of the panel (1024×768 included). */}
-            <details ref={rubricRef} className="grade-rubric" open={rubricOpen}>
+            <details
+              ref={rubricRef}
+              className="grade-rubric"
+              open={rubricOpen}
+              onToggle={(event) => syncRubricExpand(event.currentTarget.open)}
+            >
               {/* Only the teacher's own clicks are remembered (a toggle event also fires when the page sets `open`). */}
-              <summary onClick={() => rememberRubric(!rubricRef.current?.open)}>评分参考（四项各 25 分）</summary>
+              <summary
+                onClick={() => {
+                  const nextOpen = !rubricRef.current?.open;
+                  rememberRubric(nextOpen);
+                  queueMicrotask(() => {
+                    if (rubricRef.current) syncRubricExpand(rubricRef.current.open);
+                  });
+                }}
+              >
+                评分参考（四项各 25 分）
+              </summary>
               <ol>
                 {GRADE_RUBRIC.map(([title, detail], index) => {
                   const shortTitle = title.split(" · ")[0];
@@ -643,7 +734,16 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
                           disabled={saving}
                           value={val ?? 0}
                           aria-label={`${shortTitle}分项分（0–25）`}
+                          aria-valuetext={val == null ? "未评分" : `${val} / 25 分`}
                           onChange={(event) => updateSubscore(index, Number(event.target.value))}
+                          onClick={(event) => {
+                            if (val == null) updateSubscore(index, Number(event.currentTarget.value));
+                          }}
+                          onKeyDown={(event) => {
+                            if (val == null && ["ArrowLeft", "ArrowDown", "Home", "PageDown"].includes(event.key)) {
+                              updateSubscore(index, 0);
+                            }
+                          }}
                         />
                         <div className="rubric-tiers">
                           {RUBRIC_TIERS.map((tier) => (
@@ -680,7 +780,7 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
                       type="button"
                       className="sm"
                       disabled={saving}
-                      onClick={resetSubscores}
+                      onClick={handleClearRubric}
                     >
                       清空分项
                     </button>
@@ -695,17 +795,18 @@ export function GradeView({ data, grader, semesters = [], backLabel = BACK_TO_LI
               aria-invalid={scoreError ? true : undefined} aria-describedby={scoreError ? scoreErrorId : undefined}
               onChange={(event) => {
                 const next = event.target.value;
+                scoreValueRef.current = next;
                 setScore(next);
-                resetSubscores();
+                clearSubscores();
                 reviewGuard.publish({ dirty: next !== initialScore || feedback !== data.feedback, saving: false });
                 setSaveError(null);
                 setScoreError(null);
               }} /></label>
             {scoreError && <div id={scoreErrorId} className="error-box grade-score-error" role="alert">{scoreError}</div>}
-            {saveError && <div ref={saveErrorRef} id={saveErrorId} className="error-box grade-save-error" role="alert" tabIndex={-1}>{saveError}</div>}
+            {bannerError && <div ref={saveErrorRef} id={saveErrorId} className="error-box grade-save-error" role="alert" tabIndex={-1}>{bannerError}</div>}
             {/* Nothing typed is lost on reload, so no leave confirmation here. */}
-            {stale && <button className="secondary block" disabled={saving} aria-describedby={saveErrorId}
-              onClick={() => { resetSubscores(); onReload({ score, feedback }); }}>载入最新报告</button>}
+            {stale && <button className="secondary block" disabled={saving} aria-describedby={bannerError ? saveErrorId : undefined}
+              onClick={() => { clearSubscores(); onReload({ score, feedback }); }}>载入最新报告</button>}
             {onNext && <button className="primary block" disabled={saving || stale || unchanged}
               aria-describedby={unchanged ? unchangedId : undefined} onClick={() => submit(true)}>{saving ? "保存中…" : "保存并评阅下一份"}</button>}
             <button className={`${onNext ? "secondary" : "primary"} block`} disabled={saving || stale || unchanged}

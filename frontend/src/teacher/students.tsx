@@ -471,8 +471,6 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
     }} />
     {data && academic && <p className="muted">列表暂未更新，仍显示上次加载的数据。当前填写的内容和账号清单会保留。</p>}
   </> : null;
-  // A cold failure has no usable list; do not present it as an empty successful response.
-  if (refreshNotice && (!data || !academic) && !modal) return <div>{refreshNotice}</div>;
   const all = data?.students ?? [];
   const semesters = academic?.semesters ?? [];
   // Compared with full-width punctuation folded too (names stored before it was kept as typed have ASCII).
@@ -492,6 +490,21 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
   );
   const submitted = students.filter((student) => student.report_state === "pending" || student.report_state === "graded").map((student) => student.id);
   const visibleIds = students.map((student) => student.id);
+  const visibleIdsKey = visibleIds.join(",");
+  useEffect(() => {
+    setExportError(null);
+  }, [query, semesterId, classId, statusFilter, stepMissing, refresh]);
+  useEffect(() => {
+    if (!data) return;
+    setSelectedIds((current) => {
+      if (current.length === 0) return current;
+      const visibleSet = new Set(visibleIds);
+      const next = current.filter((id) => visibleSet.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [data, visibleIdsKey]);
+  // A cold failure has no usable list; do not present it as an empty successful response.
+  if (refreshNotice && (!data || !academic) && !modal) return <div>{refreshNotice}</div>;
   const selectedInView = selectedIds.filter((id) => visibleIds.includes(id));
   const allVisibleSelected = visibleIds.length > 0 && selectedInView.length === Math.min(visibleIds.length, 200);
   // The batch import starts in the class being looked at, when it can still take students.
@@ -500,13 +513,15 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
     <SortableHeader label={label} sortKey={key} sort={sort} onSort={(next) => setView((current) => ({ ...current, sort: nextStudentSort(current.sort, next) }))} {...extra} />;
 
   const toggleSelectRow = (id: number) => {
+    const visibleSet = new Set(visibleIds);
     setSelectedIds((current) => {
-      if (current.includes(id)) return current.filter((item) => item !== id);
-      if (current.length >= 200) {
+      const pruned = current.filter((item) => visibleSet.has(item));
+      if (pruned.includes(id)) return pruned.filter((item) => item !== id);
+      if (pruned.length >= 200) {
         showToast("每次最多批量调整 200 名学生的分班", "info");
-        return current;
+        return pruned;
       }
-      return [...current, id];
+      return [...pruned, id];
     });
   };
   const toggleSelectAllVisible = () => {
@@ -531,7 +546,7 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
       const { blob, filename } = await api.classroom.exportStudentsCsv({
         term_id: semesterId,
         class_id: classId,
-        q: query,
+        q: [...query].slice(0, 200).join(""),
         status: statusFilter,
         step_missing: stepMissing,
       });
@@ -554,16 +569,29 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
         {onGoToSemesters && <button type="button" className="sm" onClick={onGoToSemesters}>去“学期与班级”</button>}
       </div>}
       <Toolbar>
-        <SearchInput value={query} onChange={(query) => setView((current) => ({ ...current, query }))} placeholder="搜索姓名、用户名或学号" />
+        <SearchInput
+          value={query}
+          onChange={(nextQuery) => {
+            setExportError(null);
+            setView((current) => ({ ...current, query: [...nextQuery].slice(0, 200).join("") }));
+          }}
+          placeholder="搜索姓名、用户名或学号"
+        />
         <AcademicFilters
           semesters={semesters}
           semesterId={semesterId}
           classId={classId}
-          onSemesterChange={(semesterId) => setView((current) => ({ ...current, semesterId }))}
-          onClassChange={(classId) => setView((current) => ({ ...current, classId }))}
+          onSemesterChange={(semesterId) => {
+            setExportError(null);
+            setView((current) => ({ ...current, semesterId }));
+          }}
+          onClassChange={(classId) => {
+            setExportError(null);
+            setView((current) => ({ ...current, classId }));
+          }}
         />
         <div className="toolbar-actions">
-          <button type="button" onClick={() => { setRefresh((value) => value + 1); onRefresh?.(); }}>刷新列表</button>
+          <button type="button" onClick={() => { setExportError(null); setRefresh((value) => value + 1); onRefresh?.(); }}>刷新列表</button>
           <button type="button" disabled={exporting || students.length === 0} onClick={() => void handleExport()}>
             {exporting ? "导出中…" : "导出 CSV"}
           </button>
@@ -589,13 +617,16 @@ export function StudentsTab({ viewState, onOpenReport, onGoToSemesters, onRefres
           statusFilter={statusFilter}
           draftCount={draftCount}
           outdatedCount={outdatedCount}
-          onSelectStatus={(next) => setView((current) => ({ ...current, statusFilter: next }))}
+          onSelectStatus={(next) => {
+            setExportError(null);
+            setView((current) => ({ ...current, statusFilter: next }));
+          }}
         />
       )}
       {stepMissing != null && (
         <div className="active-filter" role="status">
           <span>筛选：未完成步骤 {stepMissing}{data ? `（共 ${students.length} 人）` : ""}</span>
-          <button type="button" onClick={() => setView((current) => ({ ...current, stepMissing: null }))}>清除步骤筛选 ×</button>
+          <button type="button" onClick={() => { setExportError(null); setView((current) => ({ ...current, stepMissing: null })); }}>清除步骤筛选 ×</button>
         </div>
       )}
       {batchSelectMode && (

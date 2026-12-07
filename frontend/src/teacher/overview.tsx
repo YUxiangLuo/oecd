@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollableRegion } from "../a11y";
 import { api } from "../api";
 import { useAsync } from "../labs/shared";
@@ -386,7 +386,11 @@ export function OverviewTab({
     statusFilter?: StudentStatusFilter;
     stepMissing?: number | null;
   }) => void;
-  onGoToReports?: () => void;
+  onGoToReports?: (filter: {
+    semesterId: number | null;
+    classId: number | null;
+    state: "pending";
+  }) => void;
 }) {
   const [refresh, setRefresh] = useState(0);
   const [semesterId, setSemesterId] = useState<number | null>(null);
@@ -410,6 +414,9 @@ export function OverviewTab({
     { keepPreviousData: true },
   );
   useRefetchOnVisible(() => setRefresh((value) => value + 1));
+  useEffect(() => {
+    setExportError(null);
+  }, [semesterId, classId, refresh]);
 
   if ((studentsError || academicError) && (!studentsData || !academicData)) {
     return (
@@ -447,6 +454,7 @@ export function OverviewTab({
   const startedCount = total - summary.notStarted;
   const submittedCount = summary.pending + summary.graded;
   const avgSteps = total > 0 ? round1(filtered.reduce((sum, s) => sum + s.verified_completed_count, 0) / total) : 0;
+  const allStepsCompletedCount = filtered.filter((s) => s.verified_completed_count === s.verified_total_steps).length;
   const maxBucket = Math.max(1, ...scoreStats.buckets.map((b) => b.count));
 
   const handleExport = async () => {
@@ -471,11 +479,11 @@ export function OverviewTab({
           semesters={semesters}
           semesterId={semesterId}
           classId={classId}
-          onSemesterChange={setSemesterId}
-          onClassChange={setClassId}
+          onSemesterChange={(value) => { setExportError(null); setSemesterId(value); }}
+          onClassChange={(value) => { setExportError(null); setClassId(value); }}
         />
         <div className="toolbar-actions">
-          <button type="button" onClick={() => setRefresh((v) => v + 1)}>刷新数据</button>
+          <button type="button" onClick={() => { setExportError(null); setRefresh((v) => v + 1); }}>刷新数据</button>
           <button type="button" disabled={exporting || total === 0} onClick={() => void handleExport()}>
             {exporting ? "导出中…" : "导出当前范围 CSV"}
           </button>
@@ -506,7 +514,7 @@ export function OverviewTab({
               <div className="kpi-body">
                 <div className="kpi-num">{avgSteps}<span className="kpi-unit">/15</span></div>
                 <div className="kpi-label">平均完成步数</div>
-                <div className="kpi-sub">15 步全完成 {funnelItems.find((i) => i.step === 15)?.completed ?? 0} 人</div>
+                <div className="kpi-sub">15 步全完成 {allStepsCompletedCount} 人</div>
               </div>
             </div>
             <div className="kpi-card">
@@ -524,7 +532,13 @@ export function OverviewTab({
                 <div className="kpi-label">待评阅报告</div>
                 <div className="kpi-sub">
                   {summary.pending > 0 && onGoToReports ? (
-                    <button type="button" className="link-inline" onClick={onGoToReports}>去评阅 →</button>
+                    <button
+                      type="button"
+                      className="link-inline"
+                      onClick={() => onGoToReports({ semesterId, classId, state: "pending" })}
+                    >
+                      去评阅 →
+                    </button>
                   ) : "已全部评阅"}
                 </div>
               </div>

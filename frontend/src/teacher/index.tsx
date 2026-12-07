@@ -4,7 +4,7 @@ import { useAsync } from "../labs/shared";
 import { SYSTEM_NAME } from "../product-copy";
 import type { AuthUser, StudentStatusFilter } from "../types";
 import { OverviewTab } from "./overview";
-import { ReportsTab } from "./reports";
+import { ReportsTab, type ReportListFilter } from "./reports";
 import { QuizzesTab } from "./quizzes";
 import { SemestersTab } from "./semesters";
 import { StudentsTab, useStudentListView } from "./students";
@@ -44,6 +44,7 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
   const studentView = useStudentListView();
   // A report opened from the student table: 报告评阅 starts on it, with the table's order for 上一份/下一份.
   const [reportRequest, setReportRequest] = useState<{ accountId: number; queue: number[] } | null>(null);
+  const [reportFilter, setReportFilter] = useState<ReportListFilter | null>(null);
   const { data } = useAsync(() => api.classroom.reportSummary(), [tab, reviewBump], { keepPreviousData: true });
   const pending = data?.pending ?? 0;
   const reviewGuard = useTeacherReviewGuard();
@@ -95,6 +96,7 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
       stepMissing: filter.stepMissing !== undefined ? filter.stepMissing : null,
     }));
     setReportRequest(null);
+    setReportFilter(null);
     setTab("students");
   };
 
@@ -109,7 +111,7 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
             aria-current={tab === item.key ? "page" : undefined}
             // The badge counts every report still to grade, whatever 报告评阅's term/class filter shows.
             title={item.key === "reports" && pending > 0 ? `${item.label}（全部学期、班级共 ${pending} 份待评阅）` : item.label}
-            onClick={() => item.key === tab || reviewGuard.attempt(() => { setReportRequest(null); setTab(item.key); })}
+            onClick={() => item.key === tab || reviewGuard.attempt(() => { setReportRequest(null); setReportFilter(null); setTab(item.key); })}
           >
             <span className="teacher-nav-ic" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{NAV_ICONS[item.key]}</svg>
@@ -141,15 +143,31 @@ export function TeacherDashboard({ user, onChangePassword }: { user: AuthUser; o
           {tab === "overview" ? (
             <OverviewTab
               onInspectStudents={openStudentsWithFilter}
-              onGoToReports={() => { setReportRequest(null); setTab("reports"); }}
+              onGoToReports={(filter) => {
+                setReportRequest(null);
+                setReportFilter(filter);
+                setTab("reports");
+              }}
             />
           ) : tab === "quizzes" ? <QuizzesTab /> : tab === "semesters" ? (
             <SemestersTab onViewStudents={(semesterId, classId) => openStudentsWithFilter({ semesterId, classId, statusFilter: "all", stepMissing: null })} />
           ) : tab === "students" ? (
-            <StudentsTab viewState={studentView} onOpenReport={(accountId, queue) => { setReportRequest({ accountId, queue }); setTab("reports"); }}
-              onGoToSemesters={() => setTab("semesters")} onRefresh={() => setReviewBump((value) => value + 1)} />
+            <StudentsTab
+              viewState={studentView}
+              onOpenReport={(accountId, queue) => {
+                setReportRequest({ accountId, queue });
+                setReportFilter(null);
+                setTab("reports");
+              }}
+              onGoToSemesters={() => {
+                setReportFilter(null);
+                setTab("semesters");
+              }}
+              onRefresh={() => setReviewBump((value) => value + 1)}
+            />
           ) : (
             <ReportsTab user={user} initialReview={reportRequest ?? undefined}
+              initialFilter={reportFilter ?? undefined}
               onGraded={() => setReviewBump((value) => value + 1)}
               onRefresh={() => setReviewBump((value) => value + 1)}
               onReturn={() => {

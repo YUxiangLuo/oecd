@@ -164,6 +164,13 @@ test("displays pre-submission 15-step breakdown, custom models, country tags, an
     expect(screen.getByText("分析：证据解读不足 80 字")).toBeTruthy();
     expect(screen.getByText("65 / 最低 40 字")).toBeTruthy();
     expect(screen.getByText("尚未填写")).toBeTruthy();
+    // Scrollable reflection previews are keyboard-focusable named regions (WCAG scrollable-region-focusable)
+    const rqRegion = screen.getByRole("region", { name: "研究问题内容预览" });
+    expect(rqRegion.tabIndex).toBe(0);
+    expect(rqRegion.className).toContain("progress-reflection-preview");
+    expect(rqRegion.textContent).toBe("美国关税冲击如何影响中国中间品出口？");
+    expect(screen.getByRole("region", { name: "证据解读内容预览" }).tabIndex).toBe(0);
+    expect(screen.queryByRole("region", { name: "边界与局限内容预览" })).toBeNull();
     // Pre-submission student has no jump-to-grading button
     expect(screen.queryByRole("button", { name: "去评阅报告" })).toBeNull();
     expect(spy).toHaveBeenCalledWith(42);

@@ -161,6 +161,8 @@ describe("report draft protection throughout conflict reloads", () => {
     expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("84");
     expect((screen.getByRole("textbox", { name: "评语（选填）" }) as HTMLTextAreaElement).value).toBe("另一位教师的评语");
     expect(protectedOnUnload()).toBe(false);
+    // Parent ReportView draft was cleared too: if a subsequent 409 happens after adopting and making no new draft,
+    // or if ReportView reloads, the discarded draft (91) never comes back.
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "← 返回列表" })); });
     expect(confirm).not.toHaveBeenCalled();
   });

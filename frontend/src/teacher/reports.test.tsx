@@ -221,6 +221,70 @@ describe("stale teacher report recovery", () => {
       confirm.mockRestore();
     }
   });
+
+  test("keeps the 409 conflict banner mounted with valid aria-describedby across edits, and resets transient state on revision change", async () => {
+    const grade = spyOn(api.classroom, "grade").mockRejectedValue(new ApiError(409, "另一位教师已修改评分", "409"));
+    const discarded = mock(() => {});
+    try {
+      const elsewhereReport: TeacherReport = { ...report, score: 70, feedback: "服务器上已有评语", updated_at: "2026-08-14T00:00:00Z" };
+      const view = render(
+        <GradeView
+          data={elsewhereReport}
+          grader="teacher"
+          initialDraft={{ score: "88", feedback: "本地草稿评语" }}
+          onDiscardDraft={discarded}
+          onBack={() => {}}
+          onReload={() => {}}
+        />,
+      );
+      const feedbackRegion = screen.getByRole("region", { name: "服务器上当前的评语" });
+      expect(feedbackRegion.tabIndex).toBe(0);
+      expect(feedbackRegion.className).toContain("grade-current-feedback");
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "更新评阅" }));
+      });
+      const expectedBanner = `没有保存：另一位教师已修改评分。${STALE_REVIEW_HINT}`;
+      const assertConflictBannerMounted = () => {
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toBe(expectedBanner);
+        const reload = screen.getByRole("button", { name: "载入最新报告" });
+        const describedBy = reload.getAttribute("aria-describedby");
+        expect(describedBy).toBeTruthy();
+        expect(document.getElementById(describedBy!)?.textContent).toBe(expectedBanner);
+        expect((screen.getByRole("button", { name: "更新评阅" }) as HTMLButtonElement).disabled).toBe(true);
+      };
+      assertConflictBannerMounted();
+
+      // Editing score, feedback, chips, rubric, or clicking 改用这份评阅 must NOT hide the conflict banner or leave dangling aria-describedby
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "85" } });
+      assertConflictBannerMounted();
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "继续补充评语" } });
+      assertConflictBannerMounted();
+      fireEvent.click(screen.getByRole("button", { name: `+ ${QUICK_FEEDBACK_CHIPS[0].label}` }));
+      assertConflictBannerMounted();
+      fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 24 分" }));
+      assertConflictBannerMounted();
+      fireEvent.click(screen.getByRole("button", { name: "改用这份评阅" }));
+      expect(discarded).toHaveBeenCalledTimes(1);
+      assertConflictBannerMounted();
+
+      // Switching to a newer revision or another report resets stale, conflictError, adoptedReview, and subscores
+      view.rerender(
+        <GradeView
+          data={{ ...elsewhereReport, updated_at: "2026-08-15T00:00:00Z", score: 75, feedback: "最新版评语" }}
+          grader="teacher"
+          onBack={() => {}}
+          onReload={() => {}}
+        />,
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "载入最新报告" })).toBeNull();
+      expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("75");
+    } finally {
+      grade.mockRestore();
+    }
+  });
 });
 
 describe("teacher review flow", () => {
@@ -251,7 +315,7 @@ describe("teacher review flow", () => {
       expect((await screen.findByText(OUTDATED_REPORT_LABEL)).title).toBe(OUTDATED_REPORT_NOTE);
       fireEvent.click(screen.getByRole("button", { name: "评阅报告：学生" }));
       await screen.findByRole("spinbutton");
-      expect(screen.getByText(OUTDATED_REPORT_NOTE).className).toBe("muted");
+      expect(screen.getByText(OUTDATED_REPORT_NOTE).className).toBe("muted review-outdated-note");
       fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "88" } });
       fireEvent.click(screen.getByRole("button", { name: "提交评阅" }));
       await screen.findByRole("button", { name: "评阅报告：学生" });
@@ -701,6 +765,12 @@ test("the review page prints: a button calls the browser's print, and the paper 
   }
 });
 
+test("teacher.css hides .review-outdated-note under @media print", async () => {
+  const css = await Bun.file(new URL("../teacher.css", import.meta.url)).text();
+  const printBlock = css.slice(css.indexOf("@media print"));
+  expect(printBlock).toMatch(/\.review-outdated-note[\s\S]*?display:\s*none\s*!important/);
+});
+
 describe("structured rubric scoring, quick feedback chips, and keyboard shortcuts", () => {
   const pendingReport: TeacherReport = { ...report, state: "pending", score: null, feedback: "" };
 
@@ -821,6 +891,68 @@ describe("structured rubric scoring, quick feedback chips, and keyboard shortcut
       expect(onNext).toHaveBeenCalledWith(true);
     } finally {
       grade.mockRestore();
+    }
+  });
+
+  test("allows scoring 0/25 directly on an unrated dimension, exposes aria-valuetext, reverts score on 清空分项, and scrolls rubric on expand", async () => {
+    const confirm = spyOn(window, "confirm").mockReturnValue(false);
+    const onBack = mock(() => {});
+    const scrolled: unknown[] = [];
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (options?: boolean | ScrollIntoViewOptions) {
+      if (this.classList.contains("grade-rubric")) scrolled.push(options);
+    };
+    window.localStorage.setItem("gvcsim.teacher.rubric-open", "0");
+    try {
+      const { container } = render(<GradeView data={pendingReport} grader="teacher" onBack={onBack} onReload={() => {}} />);
+      const rubric = container.querySelector("details.grade-rubric") as HTMLDetailsElement;
+      expect(rubric.open).toBe(false);
+      expect(scrolled).toEqual([]);
+
+      // Expanding the rubric scrolls it smoothly into view with block: "nearest"
+      const summary = rubric.querySelector("summary")!;
+      fireEvent.click(summary);
+      rubric.open = true;
+      fireEvent(rubric, new Event("toggle"));
+      await act(async () => { await Promise.resolve(); });
+      expect(scrolled).toEqual([{ behavior: "smooth", block: "nearest" }]);
+
+      const scoreInput = screen.getByRole("spinbutton") as HTMLInputElement;
+      const firstSlider = screen.getByRole("slider", { name: "概念与衔接分项分（0–25）" });
+      const secondSlider = screen.getByRole("slider", { name: "证据使用分项分（0–25）" });
+      expect(firstSlider.getAttribute("aria-valuetext")).toBe("未评分");
+
+      // Score 0/25 via 0 分 tier button on unrated dimension
+      fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 0 分" }));
+      expect(firstSlider.getAttribute("aria-valuetext")).toBe("0 / 25 分");
+      expect(scoreInput.value).toBe("0");
+      expect(screen.getByText(/已评 1\/4 项/)).toBeTruthy();
+
+      // Score 0/25 via clicking an unrated slider at 0
+      fireEvent.click(secondSlider);
+      expect(secondSlider.getAttribute("aria-valuetext")).toBe("0 / 25 分");
+      expect(screen.getByText(/已评 2\/4 项/)).toBeTruthy();
+
+      // 清空分项 reverts score to "" (what it was before rubric auto-summed) and clears dirty guard
+      fireEvent.click(screen.getByRole("button", { name: "清空分项" }));
+      expect(scoreInput.value).toBe("");
+      expect(firstSlider.getAttribute("aria-valuetext")).toBe("未评分");
+      fireEvent.click(screen.getByRole("button", { name: "← 返回列表" }));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(onBack).toHaveBeenCalledWith(false);
+
+      // If teacher manually typed 85 before trying rubric, 清空分项 restores 85 and keeps dirty guard
+      fireEvent.change(scoreInput, { target: { value: "85" } });
+      fireEvent.click(screen.getByRole("button", { name: "概念与衔接设为 24 分" }));
+      expect(scoreInput.value).toBe("24");
+      fireEvent.click(screen.getByRole("button", { name: "清空分项" }));
+      expect(scoreInput.value).toBe("85");
+      fireEvent.click(screen.getByRole("button", { name: "← 返回列表" }));
+      expect(confirm).toHaveBeenCalledTimes(1);
+    } finally {
+      window.localStorage.removeItem("gvcsim.teacher.rubric-open");
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+      confirm.mockRestore();
     }
   });
 });
