@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ScrollableRegion } from "../../a11y";
 import { percentagePoints, stripNegativeZero } from "../../format";
 import { useAsync } from "../../labs/shared";
@@ -618,7 +618,7 @@ function ObservedDivergingBars({
     if (data.delta_unit === "pct_change" && row.delta !== null) {
       lines.push(["绝对变化", fmtObservedLevel(row.delta, data.unit)]);
     }
-    if (row.has_negative_sva) {
+    if (data.metric === "3b_VA_GVC_C_share" && row.has_negative_sva) {
       lines.push(["数据提示", "含负增加值年份（见折算说明）"]);
     }
     lines.push(["走势对比", pinned ? "已在多行业走势中（点击移出）" : `点击加入多行业走势（${selectedTrends.length}/${MAX_TREND_SERIES}）`]);
@@ -788,6 +788,20 @@ export function ObservedIndustryTrendsCard({
   const [postWindow, setPostWindow] = useState<ObservedPostWindow>("pre_covid");
   const [sectorFilter, setSectorFilter] = useState<SectorFilter>("all");
   const [activeTab, setActiveTab] = useState<"ranking" | "trends">("ranking");
+  const obsTabsId = useId();
+  const obsTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onObsTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const order = ["ranking", "trends"] as const;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % order.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + order.length) % order.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = order.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setActiveTab(order[nextIndex]);
+    obsTabRefs.current[nextIndex]?.focus();
+  };
   const [expanded, setExpanded] = useState(false);
   const [selectedTrends, setSelectedTrends] = useState<string[]>([]);
   const [pinNotice, setPinNotice] = useState<string | null>(null);
@@ -1015,17 +1029,27 @@ export function ObservedIndustryTrendsCard({
           <div className="ind-trends-tabs-row">
             <div className="ind-trends-segmented" role="tablist" aria-label="真实行业变化视图">
               <button
+                ref={(node) => { obsTabRefs.current[0] = node; }}
+                id={`${obsTabsId}-tab-ranking`}
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "ranking"}
+                aria-controls={`${obsTabsId}-panel-ranking`}
+                tabIndex={activeTab === "ranking" ? 0 : -1}
+                onKeyDown={(event) => onObsTabKeyDown(event, 0)}
                 onClick={() => setActiveTab("ranking")}
               >
                 行业变动排行（{yearSpanLabel(data.pre_years)} → {yearSpanLabel(data.post_years)}）
               </button>
               <button
+                ref={(node) => { obsTabRefs.current[1] = node; }}
+                id={`${obsTabsId}-tab-trends`}
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "trends"}
+                aria-controls={`${obsTabsId}-panel-trends`}
+                tabIndex={activeTab === "trends" ? 0 : -1}
+                onKeyDown={(event) => onObsTabKeyDown(event, 1)}
                 onClick={() => setActiveTab("trends")}
               >
                 多行业历年走势（{selectedTrends.length}）
@@ -1040,7 +1064,7 @@ export function ObservedIndustryTrendsCard({
           </div>
 
           {activeTab === "ranking" && (
-            <div role="tabpanel" aria-label="行业变动排行">
+            <div id={`${obsTabsId}-panel-ranking`} role="tabpanel" aria-labelledby={`${obsTabsId}-tab-ranking`}>
               <ObservedDivergingBars
                 data={data}
                 rows={filteredIndustries}
@@ -1069,7 +1093,7 @@ export function ObservedIndustryTrendsCard({
           )}
 
           {activeTab === "trends" && (
-            <div role="tabpanel" aria-label="多行业历年走势">
+            <div id={`${obsTabsId}-panel-trends`} role="tabpanel" aria-labelledby={`${obsTabsId}-tab-trends`}>
               <div className="ind-trends-selected-bar" role="group" aria-label="已选走势行业">
                 {selectedTrends.map((code, index) => (
                   <span key={code} className="ind-trends-selected-pill">
@@ -1131,7 +1155,7 @@ export function ObservedIndustryTrendsCard({
               当前数据集不足 4 个年份，不含疫情年窗口与全部后期窗口一致。
             </p>
           )}
-          {data.summary.negative_sva_count > 0 && (
+          {metric === "3b_VA_GVC_C_share" && data.metric === "3b_VA_GVC_C_share" && data.summary.negative_sva_count > 0 && (
             <p className="ind-trends-note" role="note">
               数据边界提示：所选范围内共有 {data.summary.negative_sva_count} 条负增加值（SVA &lt; 0）记录
               {data.summary.negative_sva_notes.length > 0
@@ -1172,7 +1196,7 @@ export function ObservedIndustryTrendsCard({
                       <td>{fmtObservedLevel(row.post_mean, data.unit)}</td>
                       <td>{fmtObservedChange(row.rank_value, data.delta_unit)}</td>
                       <td className="text-col">
-                        {row.excluded_reason ?? (row.has_negative_sva ? "有效（含负 SVA 年份）" : "有效")}
+                        {row.excluded_reason ?? (data.metric === "3b_VA_GVC_C_share" && row.has_negative_sva ? "有效（含负 SVA 年份）" : "有效")}
                       </td>
                       {onSelectIndustry && (
                         <td>
@@ -1550,12 +1574,16 @@ export function TeachingIndustryTrendsPanel({
 
   const rankedIndustries = useMemo(() => {
     if (!data) return [];
-    const base = sectorFilter === "all" ? data.industries : data.industries.filter((row) => row.group === sectorFilter);
+    const base = (sectorFilter === "all" ? data.industries : data.industries.filter((row) => row.group === sectorFilter))
+      .filter((row) => {
+        const d = row.outcomes[outcome]?.delta_last;
+        return d !== null && d !== undefined && Number.isFinite(d);
+      });
     const copy = [...base];
     if (sortBy === "delta") {
       copy.sort((a, b) => {
-        const av = Math.abs(a.outcomes[outcome]?.delta_last ?? 0);
-        const bv = Math.abs(b.outcomes[outcome]?.delta_last ?? 0);
+        const av = Math.abs(a.outcomes[outcome]!.delta_last!);
+        const bv = Math.abs(b.outcomes[outcome]!.delta_last!);
         return bv - av || a.industry.localeCompare(b.industry);
       });
     }
@@ -1580,7 +1608,7 @@ export function TeachingIndustryTrendsPanel({
   const plotW = width - labelW - valueRoom;
   const zeroX = labelW + plotW / 2;
   const halfW = plotW / 2;
-  const scaledDeltas = shown.map((row) => (row.outcomes[outcome]?.delta_last ?? 0) * scale);
+  const scaledDeltas = shown.map((row) => row.outcomes[outcome]!.delta_last! * scale);
   const { extent, ticks } = symmetricAxis(scaledDeltas.length ? scaledDeltas : [1]);
   const xPos = (val: number) => zeroX + (val / extent) * halfW;
   const height = padT + Math.max(shown.length, 1) * rowH + axisH;
@@ -1591,6 +1619,7 @@ export function TeachingIndustryTrendsPanel({
   const rowTipLines = (row: TeachingIndustryRow): TipLine[] => {
     const stat = row.outcomes[outcome];
     const xPp = row.mean_x_last === null ? "—" : row.mean_x_last === 0 ? "0" : percentagePoints(row.mean_x_last);
+    const postSpan = data && data.post_years.length > 0 ? `（${yearSpanLabel(data.post_years)}）` : "";
     return [
       ["", `${sectorLabel(row.industry)}（${row.group === "goods" ? "货物 A–C" : "非货物免税 D–S"}）`],
       [`${lastYear ?? "末年"} 年关税暴露 X`, `${xPp} 个百分点`],
@@ -1599,7 +1628,10 @@ export function TeachingIndustryTrendsPanel({
         fmtTeachingDelta(stat?.delta_last ?? null, scale, displayUnit, digits),
         row.group === "goods" ? GOODS_COLOR : SERVICES_COLOR,
       ],
-      ["加税后平均变化", fmtTeachingDelta(stat?.delta_post ?? null, scale, displayUnit, digits)],
+      [
+        isCountryUntaxed ? "加税后平均变化（未加税）" : `加税后平均变化${postSpan}`,
+        isCountryUntaxed ? "—" : fmtTeachingDelta(stat?.delta_post ?? null, scale, displayUnit, digits),
+      ],
     ];
   };
 
@@ -1693,7 +1725,9 @@ export function TeachingIndustryTrendsPanel({
             />
             {summaryStats && (
               <p className="ind-trends-note" role="note">
-                {`${lastYear ?? "末年"} 年相对基期（${yearSpanLabel(data.pre_years)}）：货物行业平均变化 ${fmtTeachingDelta(summaryStats.goods_delta_last, scale, displayUnit, digits)}，免税非货物行业变化 ${fmtTeachingDelta(summaryStats.services_delta_last, scale, displayUnit, digits)}，货物相对非货物额外变化 ${fmtTeachingDelta(summaryStats.goods_minus_services_last, scale, displayUnit, digits)}。非货物行业 X 始终为 0 仍发生同向变动，说明宏观混杂与共同年份趋势必须靠控制变量和固定效应剥离。`}
+                {isCountryUntaxed
+                  ? `${lastYear ?? "末年"} 年相对基期（${yearSpanLabel(data.pre_years)}）：货物行业平均变化 ${fmtTeachingDelta(summaryStats.goods_delta_last, scale, displayUnit, digits)}，非货物行业变化 ${fmtTeachingDelta(summaryStats.services_delta_last, scale, displayUnit, digits)}，货物相对非货物差值 ${fmtTeachingDelta(summaryStats.goods_minus_services_last, scale, displayUnit, digits)}（该经济体未被加税，加税后均值 ΔY 为 —；其变动来自模拟宏观混杂与共同年份趋势）。`
+                  : `${lastYear ?? "末年"} 年相对基期（${yearSpanLabel(data.pre_years)}）：货物行业平均变化 ${fmtTeachingDelta(summaryStats.goods_delta_last, scale, displayUnit, digits)}，免税非货物行业变化 ${fmtTeachingDelta(summaryStats.services_delta_last, scale, displayUnit, digits)}，货物相对非货物额外变化 ${fmtTeachingDelta(summaryStats.goods_minus_services_last, scale, displayUnit, digits)}${summaryStats.goods_minus_services_post != null ? `（加税后${data.post_years.length ? ` ${yearSpanLabel(data.post_years)}` : ""}均值额外变化 ${fmtTeachingDelta(summaryStats.goods_minus_services_post, scale, displayUnit, digits)}）` : ""}。非货物行业 X 始终为 0 仍发生同向变动，说明宏观混杂与共同年份趋势必须靠控制变量和固定效应剥离。`}
               </p>
             )}
           </div>
@@ -1749,6 +1783,9 @@ export function TeachingIndustryTrendsPanel({
             </div>
 
             <div ref={measure}>
+              {shown.length === 0 ? (
+                <p className="muted" role="status">当前筛选条件下没有可计算末年相对基期变化的行业。</p>
+              ) : (
               <svg
                 viewBox={`0 0 ${width} ${height}`}
                 role="group"
@@ -1779,7 +1816,7 @@ export function TeachingIndustryTrendsPanel({
                   </text>
                 </g>
                 {shown.map((row, index) => {
-                  const delta = row.outcomes[outcome]?.delta_last ?? 0;
+                  const delta = row.outcomes[outcome]!.delta_last!;
                   const scaled = delta * scale;
                   const yTop = padT + index * rowH;
                   const xEnd = xPos(scaled);
@@ -1840,6 +1877,7 @@ export function TeachingIndustryTrendsPanel({
                   );
                 })}
               </svg>
+              )}
             </div>
 
             {rankedIndustries.length > limit && (
@@ -1864,7 +1902,7 @@ export function TeachingIndustryTrendsPanel({
                       </th>
                       <th scope="col">平均 X（个百分点）</th>
                       <th scope="col">{`${lastYear ?? "末年"} ΔY（${displayUnit}）`}</th>
-                      <th scope="col">{`加税后均值 ΔY（${displayUnit}）`}</th>
+                      <th scope="col">{isCountryUntaxed ? "加税后均值 ΔY（未加税）" : `加税后${data.post_years.length ? `（${yearSpanLabel(data.post_years)}）` : ""}均值 ΔY（${displayUnit}）`}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1878,7 +1916,7 @@ export function TeachingIndustryTrendsPanel({
                             {row.mean_x_last === null ? "—" : row.mean_x_last === 0 ? "0" : percentagePoints(row.mean_x_last)}
                           </td>
                           <td>{fmtTeachingDelta(stat?.delta_last ?? null, scale, displayUnit, digits)}</td>
-                          <td>{fmtTeachingDelta(stat?.delta_post ?? null, scale, displayUnit, digits)}</td>
+                          <td>{isCountryUntaxed ? "—" : fmtTeachingDelta(stat?.delta_post ?? null, scale, displayUnit, digits)}</td>
                         </tr>
                       );
                     })}

@@ -1381,4 +1381,69 @@ describe("Steps 6-8 geo-grid toggle and click-to-compare cross-filtering", () =>
     const printRules = styles.slice(styles.indexOf("@media print"));
     expect(printRules).toMatch(/\.try-chips,?\s*[\s\S]*?display:\s*none\s*!important/);
   });
+
+  test("P2-08: exploring trail/axes/limit/year on other views preserves matches on return, and missing material_label gets a non-empty fallback summary", async () => {
+    const schemaSpy = spyOn(api, "indicatorSchema").mockResolvedValue({
+      groups: [],
+      fields: {
+        FVA_share: { label: "外国增加值项占比", desc: "说明", format: "pct" },
+        gross_exports: { label: "总出口", desc: "总出口说明", format: "amount" },
+      },
+    });
+    const rowsSpy = spyOn(api, "countryIndicators").mockImplementation(async (yr) => [
+      { country: "CHN", year: yr, gross_exports: 1000, FVA: 200, DVAex: 600, DVArt: 50, DDC: 50, FDC: 50, taxsub: 50 },
+      { country: "USA", year: yr, gross_exports: 900, FVA: 150, DVAex: 550, DVArt: 50, DDC: 50, FDC: 50, taxsub: 50 },
+    ]);
+    const indSpy = spyOn(api, "industryIndicatorsAll").mockImplementation(async (yr, country) => ({
+      rows: [{ country, industry: "C26", year: yr, gross_exports: 400, FVA: 80, DVAex: 240, DVArt: 20, DDC: 20, FDC: 20, taxsub: 20 }],
+      total: 1,
+      page: 1,
+      page_size: 25,
+    }));
+
+    try {
+      const view = setup(TradeVizStep);
+      fireEvent.click(await view.findByRole("button", { name: "历年变化" }));
+      await record(view);
+      view.accept();
+      expect((view.getByRole("button", { name: RECORDED_CHART_LABEL }) as HTMLButtonElement).disabled).toBe(true);
+
+      // Explore 定位图 and toggle trail + axes, then explore 行业排名 and change limit/year, then return to 历年变化
+      fireEvent.click(view.getByRole("button", { name: "定位图" }));
+      const trailToggle = await view.findByRole("checkbox", { name: /轨迹/ });
+      fireEvent.click(trailToggle);
+      const axesSelect = view.queryByLabelText("坐标轴") as HTMLSelectElement | null;
+      if (axesSelect && axesSelect.options.length > 1) {
+        fireEvent.change(axesSelect, { target: { value: axesSelect.options[1].value } });
+      }
+      fireEvent.click(view.getByRole("button", { name: "行业排名" }));
+      await view.findByLabelText("显示行业");
+      fireEvent.change(view.getByLabelText("显示行业"), { target: { value: "200" } });
+      fireEvent.change(view.getByLabelText("年份"), { target: { value: "2019" } });
+
+      fireEvent.click(view.getByRole("button", { name: "历年变化" }));
+      const recordedBtn = (await view.findByRole("button", { name: RECORDED_CHART_LABEL })) as HTMLButtonElement;
+      expect(recordedBtn.disabled).toBe(true);
+      expect(materialCard(view).textContent).toContain("当前图表就是已记录的材料");
+
+      // Legacy saved state without material_label renders a non-empty descriptive fallback summary
+      const savedObs = view.saves[0].observations!;
+      const savedSel = view.saves[0].indicator_selection!;
+      view.unmount();
+      const legacy = setup(TradeVizStep, {
+        compared: ["CHN", "USA"],
+        observations: savedObs,
+        indicator_selection: { ...savedSel, map_mode: "geo" } as never,
+      });
+      await legacy.findByRole("button", { name: RECORDED_CHART_LABEL });
+      const summaryText = materialCard(legacy).querySelector(".material-card-summary")?.textContent?.trim() ?? "";
+      expect(summaryText.length).toBeGreaterThan(0);
+      expect(summaryText).toContain("CHN 中国");
+      expect(summaryText).toContain("条读数");
+    } finally {
+      schemaSpy.mockRestore();
+      rowsSpy.mockRestore();
+      indSpy.mockRestore();
+    }
+  });
 });

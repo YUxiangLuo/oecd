@@ -3,6 +3,7 @@
  * 仅用于操作成功等瞬时反馈;错误仍走各处的 error-box 常驻展示。
  */
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 const TOAST_EVENT = "gvcsim-toast";
 const CLEAR_TOASTS_EVENT = "gvcsim-clear-toasts";
@@ -47,14 +48,15 @@ export function ToastHost() {
       window.removeEventListener(CLEAR_TOASTS_EVENT, onClear);
     };
   }, []);
-  if (!items.length) return null;
-  return (
-    <div className="toast-host" role="status" aria-live="polite">
+  if (!items.length || typeof document === "undefined") return null;
+  return createPortal(
+    <div className="toast-host" data-toast-host="true" role="status" aria-live="polite">
       {items.map((item) => (
         <div key={item.id} className={`toast-item${item.tone === "info" ? " toast-item--info" : ""}`}>
           {item.tone === "info" ? "ⓘ" : "✓"} {item.message}
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }

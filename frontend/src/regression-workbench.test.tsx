@@ -333,7 +333,7 @@ const BASELINES: TeachingBaselineOption[] = [
   { key: "DVAex_share", label: "国内增加值出口占比", kind: "share", unit: "", default: false, column: "DVAex_share", source: "" },
 ];
 
-function Harness({ initial, onSave, onView, locked = false, defaultResponse = DEFAULT_RUN, reported, outdated, baselines, conflict = false, staleConflict = false, presetTrigger = null }: {
+function Harness({ initial, onSave, onView, locked = false, defaultResponse = DEFAULT_RUN, reported, outdated, baselines, conflict = false, staleConflict = false, presetTrigger = null, onPresetHandled }: {
   initial?: WorkbenchStepState; onSave?: (patch: Partial<WorkbenchStepState>) => void; locked?: boolean;
   baselines?: TeachingBaselineOption[];
   onView?: (patch: Partial<WorkbenchStepState>) => void;
@@ -347,6 +347,7 @@ function Harness({ initial, onSave, onView, locked = false, defaultResponse = DE
   /** Saving is paused by a revision mismatch, but this step's material is unchanged here. */
   staleConflict?: boolean;
   presetTrigger?: WorkbenchPresetTrigger | null;
+  onPresetHandled?: (id: number) => void;
 }) {
   const [data, setData] = useState<WorkbenchStepState>(initial ?? {});
   const state: StepStateApi<WorkbenchStepState> = {
@@ -357,7 +358,7 @@ function Harness({ initial, onSave, onView, locked = false, defaultResponse = DE
     materialSyncError: conflict ? "冲突" : null, syncConflict: conflict || staleConflict,
   };
   return <RegressionModelWorkbench stepNumber={11} outcome="trade" defaultResponse={defaultResponse} baselines={baselines} state={state}
-    reportCustomResults={reported as never} reportOutdated={outdated} presetTrigger={presetTrigger} />;
+    reportCustomResults={reported as never} reportOutdated={outdated} presetTrigger={presetTrigger} onPresetHandled={onPresetHandled} />;
 }
 
 const checkbox = (label: RegExp) => screen.getByRole("checkbox", { name: label });
@@ -1004,4 +1005,29 @@ test("presetTrigger runs once under StrictMode, ignores duplicate ids, and runs 
   await waitFor(() => expect(tableHeaders()).toEqual(["变量", "默认模型", "本次：只放当期 X（去掉 L1.X）"]));
   expect(run).toHaveBeenCalledTimes(2);
   expect(run).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", currentOnly);
+});
+
+test("presetTrigger invokes onPresetHandled once and resets custom_draft.baseline to stepBaseline", async () => {
+  spyOn(api, "regressionOptions").mockResolvedValue(options);
+  const run = spyOn(api, "runRegression").mockResolvedValue(NO_RATE_RUN as never);
+  const handled: number[] = [];
+  const views: Partial<WorkbenchStepState>[] = [];
+
+  render(
+    <StrictMode>
+      <Harness
+        baselines={BASELINES}
+        initial={{ custom_draft: { baseline: "DVAex_share" } }}
+        presetTrigger={{ id: 7, spec: NO_RATE }}
+        onPresetHandled={(id) => handled.push(id)}
+        onView={(patch) => views.push(patch)}
+      />
+    </StrictMode>,
+  );
+
+  await waitFor(() => expect(tableHeaders()).toEqual(["变量", "默认模型", "本次：去掉汇率变动"]));
+  expect(handled).toEqual([7]);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", NO_RATE);
+  expect(views.at(-1)).toEqual({ custom_draft: { spec: NO_RATE } });
 });

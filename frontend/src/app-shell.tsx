@@ -441,7 +441,7 @@ export function StepHeader({ step, previous, next, stageName, totalSteps, onNavi
         <h2 id="current-step-heading">{step.title}</h2>
       </div>
       <div className="nav-btns">
-        <button disabled={!previous} onClick={() => previous && onNavigate(previous.n)}>← 上一步</button>
+        <button type="button" aria-disabled={!previous} onClick={() => previous && onNavigate(previous.n)}>← 上一步</button>
         {/* The last step keeps a (disabled) button in the same place: arriving there with 下一步 leaves focus on it. */}
         {next
           ? <button className="primary" onClick={() => onNavigate(next.n)}>下一步 →</button>

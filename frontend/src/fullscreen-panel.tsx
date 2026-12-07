@@ -41,6 +41,7 @@ export function isolateFullscreenSiblings(container: HTMLElement) {
     const parent: HTMLElement = branch.parentElement;
     for (const sibling of Array.from(parent.children)) {
       if (sibling === branch || !(sibling instanceof HTMLElement)) continue;
+      if (sibling.matches("[data-toast-host]")) continue;
       changed.push({ element: sibling, inert: sibling.inert });
       sibling.inert = true;
     }

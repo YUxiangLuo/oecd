@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { LabeledControl, useDialogFocus } from "../../a11y";
 import { formatMetric } from "../../format";
 import { isolateFullscreenSiblings } from "../../fullscreen-panel";
+import { showToast } from "../../toast";
 import type { NetworkData } from "../../types";
 import { CAT, Legend, REGION_OF, REGIONS, SEQ, cardStyle, countryLabel, num, useTip } from "../shared";
 
@@ -649,20 +650,32 @@ export function NetworkViz({
           <div className="network-detail-head">
             <strong>{countryLabel(selected)}</strong>
             <span className="network-detail-actions">
-              {onToggleCompareCountry && (
-                <button
-                  type="button"
-                  className="secondary network-compare-btn"
-                  aria-pressed={comparedCountries.includes(selected)}
-                  onClick={() => onToggleCompareCountry(selected)}
-                >
-                  {comparedCountries[0] === selected
-                    ? "当前国家 A"
-                    : comparedCountries.includes(selected)
-                      ? "移出本步对比"
-                      : "加入本步对比"}
-                </button>
-              )}
+              {onToggleCompareCountry && (() => {
+                const isPrimaryCompare = comparedCountries[0] === selected;
+                const inCompare = comparedCountries.includes(selected);
+                return (
+                  <button
+                    type="button"
+                    className="secondary network-compare-btn"
+                    aria-pressed={inCompare}
+                    aria-disabled={isPrimaryCompare || undefined}
+                    title={isPrimaryCompare ? "已是本步国家 A；切换到“历年变化”或“行业排名”视角可更换国家 A" : undefined}
+                    onClick={() => {
+                      if (isPrimaryCompare) {
+                        showToast(`${countryLabel(selected)} 已是本步国家 A；切换到“历年变化”或“行业排名”视角可更换国家 A`, "info");
+                        return;
+                      }
+                      onToggleCompareCountry(selected);
+                    }}
+                  >
+                    {isPrimaryCompare
+                      ? "当前国家 A"
+                      : inCompare
+                        ? "移出本步对比"
+                        : "加入本步对比"}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 className="network-detail-close"

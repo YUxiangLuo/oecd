@@ -119,3 +119,6 @@
   line-height: 1.55;
   color: #5a6378;
 }
+@media print {
+  .tariff-delta-slider { display: none !important; }
+}

@@ -208,7 +208,7 @@ main.content:focus, .report-body:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1
   background: #fff; font-size: 12.5px;
 }
 .nav-btns button.primary { background: #4b47e0; border-color: #4b47e0; color: #fff; }
-.nav-btns button:disabled { opacity: 0.4; cursor: default; }
+.nav-btns button:disabled, .nav-btns button[aria-disabled="true"]:not(.nav-last) { opacity: 0.4; cursor: default; }
 
 .card {
   background: #fff; border: 1px solid #e7e9f0; border-radius: 14px;
@@ -910,6 +910,9 @@ main.content:focus, .report-body:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1
   .step-task-card,
   .try-chips,
   .card.accent,
+  .intro-overlay,
+  .modal-scrim,
+  .network-fullscreen-scrim,
   .toast-host,
   .report-outro,
   .error-box {

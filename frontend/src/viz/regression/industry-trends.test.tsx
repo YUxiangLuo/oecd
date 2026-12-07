@@ -97,7 +97,9 @@ function makeObservedResponse(
     makeObservedRow("J62_63", "services", 0.025),
     makeObservedRow("K", "services", -0.018),
     makeObservedRow("M", "services", 0.008),
-    makeObservedRow("H51", "services", -0.006, { has_negative_sva: params.postWindow === "full" }),
+    makeObservedRow("H51", "services", -0.006, {
+      has_negative_sva: params.metric === "3b_VA_GVC_C_share" && params.postWindow === "full",
+    }),
     makeObservedRow("T", "services", null, { excluded_reason: "无出口" }),
   ];
 
@@ -133,8 +135,9 @@ function makeObservedResponse(
       services_pct_change: -0.077,
       valid_industries: 12,
       excluded_industries: 1,
-      negative_sva_count: params.postWindow === "full" ? 2 : 0,
-      negative_sva_notes: params.postWindow === "full" ? ["ITA·C19 (2020)", "FIN·H51 (2020)"] : [],
+      negative_sva_count: params.metric === "3b_VA_GVC_C_share" && params.postWindow === "full" ? 2 : 0,
+      negative_sva_notes:
+        params.metric === "3b_VA_GVC_C_share" && params.postWindow === "full" ? ["ITA·C19 (2020)", "FIN·H51 (2020)"] : [],
     },
     industries: rows,
   };
@@ -366,8 +369,11 @@ test("ObservedIndustryTrendsCard falls back to GLOBAL when CHN absent and handle
   fireEvent.click(screen.getByRole("button", { name: "切换为总出口额变化率" }));
   await waitFor(() => expect(calls.at(-1)).toEqual({ country: "USA", metric: "gross_exports", postWindow: "pre_covid" }));
 
-  // Switch to full window (2018-2020) shows negative SVA disclosure note
+  // Switch to full window (2018-2020): gross_exports does NOT claim negative-SVA share exclusion; 3b_VA_GVC_C_share does.
   fireEvent.click(screen.getByRole("button", { name: "2018–2020（含 2020 疫情年）" }));
+  await waitFor(() => expect(calls.at(-1)).toEqual({ country: "USA", metric: "gross_exports", postWindow: "full" }));
+  expect(screen.queryByText(/负增加值（SVA < 0）/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("真实观测指标"), { target: { value: "3b_VA_GVC_C_share" } });
   await waitFor(() => expect(screen.getByText(/负增加值（SVA < 0）/)).toBeTruthy());
 });
 
@@ -490,4 +496,85 @@ test("TeachingIndustryTrendsPanel keeps 2016–2017 baseline, honest untaxed cop
   expect(view.container.textContent).toContain("货物（A–C，加税 25%）");
   const colEndLabels = Array.from(document.querySelectorAll(".group-change-chart g[data-line] > text")).map((n) => n.firstChild?.textContent);
   expect(colEndLabels).toEqual(["货物（A–C）", "非货物（X=0）"]);
+});
+
+test("P2-09 & P2-11: TeachingIndustryTrendsPanel skips null delta_last bars and renders — for untaxed null post stats; ObservedIndustryTrendsCard tabs support WAI-ARIA keyboard navigation", async () => {
+  const fetcher = async (country?: string) => {
+    const base = makeTeachingResponse(country ?? "AUS", { wave: 0, taxed: false, startYear: null });
+    base.post_years = [];
+    base.summary.trade = {
+      goods_delta_post: null,
+      services_delta_post: null,
+      goods_minus_services_post: null,
+      goods_delta_last: -0.041,
+      services_delta_last: -0.032,
+      goods_minus_services_last: -0.009,
+    };
+    base.industries = base.industries.map((row, idx) => ({
+      ...row,
+      outcomes: {
+        ...row.outcomes,
+        trade: {
+          ...row.outcomes.trade,
+          post_mean: null,
+          delta_post: null,
+          delta_last: idx === 0 ? null : row.outcomes.trade.delta_last,
+        },
+      },
+    }));
+    return base;
+  };
+
+  const view = render(
+    <TeachingIndustryTrendsPanel
+      outcome="trade"
+      fetchTeachingIndustries={fetcher}
+      exampleCountry="AUS"
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /步骤 10 例子国（AUS 澳大利亚）/ }));
+  await waitFor(() => expect(view.container.textContent).toContain("该经济体未被加税，加税后均值 ΔY 为 —"));
+
+  // Row 0 (A03) had delta_last: null -> omitted from SVG bars, never rendered as 0 / +0.00!
+  expect(view.container.querySelector('g.ind-trends-bar-row[data-industry="A03"]')).toBeNull();
+  // In the readings table, A03 keeps — for both 末年 ΔY and 加税后均值 ΔY, and all untaxed rows show — for 加税后均值 ΔY
+  const tableRows = [...view.container.querySelectorAll(".ind-trends-table-details tbody tr")];
+  expect(tableRows[0]?.children[3]?.textContent).toBe("—");
+  expect(tableRows[0]?.children[4]?.textContent).toBe("—");
+  expect(tableRows[1]?.children[4]?.textContent).toBe("—");
+
+  cleanup();
+
+  // ObservedIndustryTrendsCard WAI-ARIA keyboard tab navigation
+  render(
+    <ObservedIndustryTrendsCard
+      availableCountries={["CHN", "USA"]}
+      fetchTrends={async (params) => makeObservedResponse(params)}
+    />,
+  );
+  const tablist = await screen.findByRole("tablist", { name: "真实行业变化视图" });
+  const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0].tabIndex).toBe(0);
+  expect(tabs[1].tabIndex).toBe(-1);
+  const panel0 = screen.getByRole("tabpanel");
+  expect(tabs[0].getAttribute("aria-controls")).toBe(panel0.id);
+  expect(panel0.getAttribute("aria-labelledby")).toBe(tabs[0].id);
+
+  tabs[0].focus();
+  fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+  expect(document.activeElement).toBe(tabs[1]);
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  const panel1 = screen.getByRole("tabpanel");
+  expect(tabs[1].getAttribute("aria-controls")).toBe(panel1.id);
+  expect(panel1.getAttribute("aria-labelledby")).toBe(tabs[1].id);
+
+  fireEvent.keyDown(tabs[1], { key: "Home" });
+  expect(document.activeElement).toBe(tabs[0]);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(tabs[0], { key: "End" });
+  expect(document.activeElement).toBe(tabs[1]);
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(tabs[1], { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(tabs[0]);
 });

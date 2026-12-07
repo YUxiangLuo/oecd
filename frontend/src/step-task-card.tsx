@@ -105,9 +105,25 @@ export function focusStepSelector(content: HTMLElement | null, selectors: readon
 }
 
 /** Jump from QuizPanel or StepTaskCard directly to where the current step records its report material. */
-export function focusStepMaterial(content: HTMLElement | null, step: Pick<Step, "n" | "lab">): boolean {
+export function focusStepMaterial(
+  content: HTMLElement | null,
+  step: Pick<Step, "n" | "lab">,
+  materialStatus?: StepMaterialStatus,
+): boolean {
   if (step.lab === "rep") {
     return focusStepSelector(content, [".report-roadmap", `#${STEP_PRIMARY_ACTION_ID}`]);
+  }
+  const isUnsynced =
+    materialStatus === "unsynced" ||
+    Boolean(content?.querySelector(`#${STEP_MATERIAL_ACTION_ID} .material-card-sync[role="alert"]`));
+  if (isUnsynced) {
+    return focusStepSelector(content, [
+      `#${STEP_MATERIAL_ACTION_ID} .material-card-sync button:not([disabled])`,
+      `#${STEP_MATERIAL_ACTION_ID} button:not([disabled])`,
+      `#${STEP_MATERIAL_ACTION_ID}`,
+      ".material-card",
+      `#${STEP_PRIMARY_ACTION_ID}`,
+    ]);
   }
   if (step.lab === "reg") {
     return focusStepSelector(content, [
@@ -200,7 +216,8 @@ export function stepFlowGuide({
     let action: StepFlowGuide["action"] = null;
     if (!busy) {
       if (earlierMissingCount > 0) action = { kind: "material", label: "查看缺项清单" };
-      else if (materialStatus === "missing" || materialStatus === "unsynced") action = { kind: "report-analysis", label: "去填写分析" };
+      else if (materialStatus === "unsynced") action = { kind: "report-analysis", label: "去重试保存" };
+      else if (materialStatus === "missing") action = { kind: "report-analysis", label: "去填写分析" };
       else if (!hasCurrentReport) action = { kind: "report-draft", label: reportExists && reportCurrent === false ? "去更新报告" : "去生成草稿" };
       else if (!submitted) action = { kind: "report-submit", label: "去提交报告" };
     }
@@ -215,7 +232,9 @@ export function stepFlowGuide({
   ];
   let action: StepFlowGuide["action"] = null;
   if (!busy) {
-    if (!materialReady) {
+    if (materialStatus === "unsynced") {
+      action = { kind: "material", label: "去重试保存" };
+    } else if (!materialReady) {
       const label = step.lab === "viz" ? "去记录图表材料" : step.lab === "reg" ? "去运行默认回归" : "去补齐材料";
       action = { kind: "material", label };
     } else if (!complete) {

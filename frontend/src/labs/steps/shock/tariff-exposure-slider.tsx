@@ -23,6 +23,8 @@ export interface TariffExposureSliderProps {
   w: number;
   /** Whether the selected country is taxed in the course scenario. */
   taxed: boolean;
+  /** Whether the country's course tax status is actually known (false while overview is still loading/failed and τ = 0). */
+  taxedKnown?: boolean;
   /** True for the tariff-imposing economy (USA), outside the regression sample. */
   isImposer?: boolean;
   /** True for non-goods industries (ICIO D–T), where course τ = 0. */
@@ -143,6 +145,7 @@ export function TariffExposureSlider({
   industryName,
   w,
   taxed,
+  taxedKnown = true,
   isImposer = false,
   isService = false,
   defaultTauPercent = 25,
@@ -190,7 +193,7 @@ export function TariffExposureSlider({
             </button>
           )}
         </p>
-      ) : !taxed ? (
+      ) : !taxed && taxedKnown ? (
         <p className="tes-note tes-note--info" role="note">
           {displayCountry}在课程默认情景中未被加税（课程默认 τ = 0%，X = 0）；以下滑块用于情景试算：若对其加征 τ%，对应的 X = w × τ 为多少。
         </p>

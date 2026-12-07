@@ -40,6 +40,18 @@ describe("shared step task card", () => {
     expect(printRules).toMatch(/\.course-stage-stepper,?\s*[\s\S]*?display:\s*none\s*!important/);
     expect(printRules).toMatch(/\.step-task-card,?\s*[\s\S]*?display:\s*none\s*!important/);
     expect(printRules).toMatch(/\.skip-to-step-content,?\s*[\s\S]*?display:\s*none\s*!important/);
+    expect(printRules).toMatch(/\.intro-overlay,?\s*[\s\S]*?display:\s*none\s*!important/);
+    expect(printRules).toMatch(/\.modal-scrim,?\s*[\s\S]*?display:\s*none\s*!important/);
+    expect(printRules).toMatch(/\.network-fullscreen-scrim,?\s*[\s\S]*?display:\s*none\s*!important/);
+    expect(printRules).toMatch(/\.toast-host,?\s*[\s\S]*?display:\s*none\s*!important/);
+
+    const deltaCss = await Bun.file(new URL("./regression-step/tariff-delta-slider.css", import.meta.url)).text();
+    expect(deltaCss.slice(deltaCss.indexOf("@media print"))).toMatch(/\.tariff-delta-slider\s*\{\s*display:\s*none\s*!important/);
+
+    const workbenchCss = await Bun.file(new URL("./workbench.css", import.meta.url)).text();
+    const wbPrint = workbenchCss.slice(workbenchCss.indexOf("@media print"));
+    expect(wbPrint).toMatch(/\.reg-page-links,?\s*[\s\S]*?display:\s*none\s*!important/);
+    expect(wbPrint).toMatch(/\.shock-overview-tabs\s*\{[\s\S]*?display:\s*none\s*!important/);
   });
 
   test("renders one goal, exactly three actions, and two independent statuses", () => {
@@ -280,6 +292,12 @@ describe("shared step task card", () => {
     const r4 = stepFlowGuide({ step: repStep, complete: true, materialStatus: "ready", earlierMissingCount: 0, reportExists: true, reportCurrent: true });
     expect(r4.phases.map((p) => `${p.label}:${p.state}`)).toEqual(["补齐材料与分析:done", "生成草稿:done", "提交报告:done"]);
     expect(r4.action).toBeNull();
+
+    // Unsynced material -> action says 去重试保存 across steps 1–14 and step 15
+    expect(stepFlowGuide({ step: regStep, complete: false, materialStatus: "unsynced", nextStep: { n: 12, title: "生产回归" } }).action)
+      .toEqual({ kind: "material", label: "去重试保存" });
+    expect(stepFlowGuide({ step: repStep, complete: false, materialStatus: "unsynced", earlierMissingCount: 0 }).action)
+      .toEqual({ kind: "report-analysis", label: "去重试保存" });
   });
 
   test("focusStepMaterial targets the viz record button, regression run button, material card, and quiz anchor", () => {
@@ -331,6 +349,19 @@ describe("shared step task card", () => {
       expect(focusStepQuiz(content)).toBe(true);
       expect(document.activeElement).toBe(quizHeading);
       expect(lastScrollTop).toBe(708);
+
+      // When #step-material-action has an unsynced alert button, focusStepMaterial on reg focuses the retry button rather than .run-btn
+      const syncAlert = document.createElement("p");
+      syncAlert.className = "material-card-sync";
+      syncAlert.setAttribute("role", "alert");
+      const retryBtn = document.createElement("button");
+      retryBtn.textContent = "重试同步";
+      retryBtn.getBoundingClientRect = () => ({ top: 610 }) as DOMRect;
+      syncAlert.append(retryBtn);
+      materialCard.append(syncAlert);
+
+      expect(focusStepMaterial(content, { n: 11, lab: "reg" })).toBe(true);
+      expect(document.activeElement).toBe(retryBtn);
     } finally {
       content.remove();
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { scrollIntoCourseContent } from "./content-scroll";
 import { api } from "./api";
 import { useAsync } from "./labs/shared";
@@ -79,6 +79,20 @@ export function RegressionRunLab({ step, meta, state, getStep, onNavigateStep, r
   if (!outcome) return <div className="error-box">当前回归步骤缺少 regression_outcome 配置。</div>;
   // Section 1 data perspective: country waves (default) or lazy-loaded simulated industry trends.
   const [dataTab, setDataTab] = useState<"groups" | "industries">("groups");
+  const dataTabsId = useId();
+  const dataTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onDataTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const order = ["groups", "industries"] as const;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % order.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + order.length) % order.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = order.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setDataTab(order[nextIndex]);
+    dataTabRefs.current[nextIndex]?.focus();
+  };
   // Another Y's bar was clicked: its reading is shown under the bars (nothing is saved).
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   // The bars are fetched with the first run (or with a restored one), never before.
@@ -256,24 +270,34 @@ export function RegressionRunLab({ step, meta, state, getStep, onNavigateStep, r
             <div className="reg-group-figure">
               <div className="reg-data-tabs" role="tablist" aria-label="加税前后数据视角">
                 <button
+                  ref={(node) => { dataTabRefs.current[0] = node; }}
+                  id={`${dataTabsId}-tab-groups`}
                   type="button"
                   role="tab"
                   aria-selected={dataTab === "groups"}
+                  aria-controls={`${dataTabsId}-panel-groups`}
+                  tabIndex={dataTab === "groups" ? 0 : -1}
+                  onKeyDown={(event) => onDataTabKeyDown(event, 0)}
                   onClick={() => setDataTab("groups")}
                 >
                   按国家批次看
                 </button>
                 <button
+                  ref={(node) => { dataTabRefs.current[1] = node; }}
+                  id={`${dataTabsId}-tab-industries`}
                   type="button"
                   role="tab"
                   aria-selected={dataTab === "industries"}
+                  aria-controls={`${dataTabsId}-panel-industries`}
+                  tabIndex={dataTab === "industries" ? 0 : -1}
+                  onKeyDown={(event) => onDataTabKeyDown(event, 1)}
                   onClick={() => setDataTab("industries")}
                 >
                   按行业看变化（课程模拟 v13）
                 </button>
               </div>
               {dataTab === "groups" ? (
-                <>
+                <div id={`${dataTabsId}-panel-groups`} role="tabpanel" aria-labelledby={`${dataTabsId}-tab-groups`}>
                   <GroupChangeChart
                     years={groups.years}
                     markers={markers}
@@ -291,16 +315,18 @@ export function RegressionRunLab({ step, meta, state, getStep, onNavigateStep, r
                     <summary>这张图怎么读</summary>
                     <p className="muted reg-gap-caption">{lines.length > 2 ? GROUP_CHART_CAPTION : ""}{parallelTrendsNote(groups.years, groups.policy_year, lines.length)}</p>
                   </details>
-                </>
+                </div>
               ) : (
-                <TeachingIndustryTrendsPanel
-                  outcome={outcome}
-                  fetchTeachingIndustries={api.teachingIndustries}
-                  exampleCountry={example.first}
-                  levelScale={levelScale}
-                  unit={display.unit ?? lesson.unit}
-                  onGoStepTen={onNavigateStep ? () => onNavigateStep(10) : undefined}
-                />
+                <div id={`${dataTabsId}-panel-industries`} role="tabpanel" aria-labelledby={`${dataTabsId}-tab-industries`}>
+                  <TeachingIndustryTrendsPanel
+                    outcome={outcome}
+                    fetchTeachingIndustries={api.teachingIndustries}
+                    exampleCountry={example.first}
+                    levelScale={levelScale}
+                    unit={display.unit ?? lesson.unit}
+                    onGoStepTen={onNavigateStep ? () => onNavigateStep(10) : undefined}
+                  />
+                </div>
               )}
             </div>
           );
@@ -410,6 +436,9 @@ export function RegressionRunLab({ step, meta, state, getStep, onNavigateStep, r
               reportCustomResults={reportCustomResults}
               reportOutdated={reportOutdated}
               presetTrigger={presetTrigger}
+              onPresetHandled={(id) => {
+                setPresetTrigger((current) => (current?.id === id ? null : current));
+              }}
             />
           )}
         </details>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { sameJsonValue } from "../../session-store";
 import { MaterialCard, AUTO_RECORD_HOW } from "../../material-card";
 import { recordedShockMaterialLabel, shockMaterialLabel } from "../../material-label";
@@ -159,7 +159,7 @@ export function ShockLab({ meta, step: _step, state }: {
   step: Step;
   state: StepStateApi<ShockStepState>;
 }) {
-  // A saved example always leads; a fresh one is the default CAN vs CRI in C29 (not the industry last seen on step 9,
+  // A saved example always leads; a fresh one is the default CAN vs AUS in C29 (not the industry last seen on step 9,
   // which would contradict the autos reason in the lead text).
   const savedChosen = exampleWasChosen(state.data);
   const example = teachingExample(meta, state.data);
@@ -186,6 +186,20 @@ export function ShockLab({ meta, step: _step, state }: {
   const overview = overviewQuery.status === "success" ? overviewQuery.data ?? undefined : undefined;
   // Card 4 unified 3-tab view: default to 国家排位; lazy-fetch 行业暴露 X only when Tab 3 opens.
   const [overviewTab, setOverviewTab] = useState<"ranking" | "geo" | "industries">("ranking");
+  const overviewTabsId = useId();
+  const overviewTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onOverviewTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const order = ["ranking", "geo", "industries"] as const;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % order.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + order.length) % order.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = order.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setOverviewTab(order[nextIndex]);
+    overviewTabRefs.current[nextIndex]?.focus();
+  };
   const teachingIndustriesQuery = useAsync<TeachingIndustriesResponse>(
     (signal) => api.teachingIndustries(undefined, signal),
     ["teaching-industries-overview"],
@@ -216,11 +230,19 @@ export function ShockLab({ meta, step: _step, state }: {
     : false;
   // The saved flag follows the student's first real choice, even when the selection ends where it started.
   const savedFlagCurrent = (state.data?.teaching_example_chosen ?? false) === chosen;
+  const currentMaterialLabel = shockMaterialLabel({
+    first, second: second || undefined, industry,
+    firstTaxed: overview?.countries.find((row) => row.country === first)?.taxed,
+    secondTaxed: overview?.countries.find((row) => row.country === second)?.taxed,
+    serviceExempt: Boolean(overview) && !/^[ABC]/.test(industry),
+  });
+  const lastPatchedMaterialLabel = useRef<string | null>(null);
   const recordExample = () => {
     if (!panel) return;
     // The same row the page works through below (the taxed country first), so the saved example and the
     // worked example never differ.
     const representative = representativeRow(panel.rows, selectedCountries, years.at(-1)) ?? panel.rows[0];
+    lastPatchedMaterialLabel.current = currentMaterialLabel;
     state.save({
       compared: selectedCountries,
       teaching_industry: industry,
@@ -229,12 +251,7 @@ export function ShockLab({ meta, step: _step, state }: {
       viewed_teaching_panel: true,
       teaching_panel_version: panel.version,
       teaching_example_chosen: chosen,
-      material_label: shockMaterialLabel({
-        first, second: second || undefined, industry,
-        firstTaxed: overview?.countries.find((row) => row.country === first)?.taxed,
-        secondTaxed: overview?.countries.find((row) => row.country === second)?.taxed,
-        serviceExempt: Boolean(overview) && !/^[ABC]/.test(industry),
-      }),
+      material_label: currentMaterialLabel,
       teaching_observation: representative
         ? {
           country: representative.country,
@@ -249,15 +266,27 @@ export function ShockLab({ meta, step: _step, state }: {
     });
   };
   // The example follows the selection; once the report is submitted it changes only on request.
+  // If overview arrives after the example was recorded without tax tags, patch material_label so Step 15 persists them.
   useEffect(() => {
-    if (!panel || !complete || (savedExample && savedFlagCurrent) || state.materialLocked) return;
-    recordExample();
+    if (!panel || !complete || state.materialLocked) return;
+    if (!savedExample || !savedFlagCurrent) {
+      recordExample();
+      return;
+    }
+    if (
+      overview &&
+      state.data?.material_label !== currentMaterialLabel &&
+      lastPatchedMaterialLabel.current !== currentMaterialLabel
+    ) {
+      lastPatchedMaterialLabel.current = currentMaterialLabel;
+      state.save({ material_label: currentMaterialLabel });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panel, complete, savedExample, savedFlagCurrent, first, second, industry]);
+  }, [panel, complete, savedExample, savedFlagCurrent, first, second, industry, overview, currentMaterialLabel, state.materialLocked]);
   const recordStripRef = useRef<HTMLElement | null>(null);
   // The recorded example's X (the row steps 11–14 convert with): 0 or tiny makes every conversion 0 or nearly so.
   const recordedX = state.data?.teaching_observation?.teaching_tariff_exposure ?? null;
-  // The recorded example as saved (not the current selects): "CAN 加拿大 · C29 汽车（对比 CRI 哥斯达黎加）".
+  // The recorded example as saved (not the current selects): "CAN 加拿大 · C29 汽车（对比 AUS 澳大利亚）".
   const savedCompared = state.data?.teaching_observation ? state.data.compared ?? [] : [];
   const recordedExample = savedCompared.length && state.data?.teaching_industry
     ? `${countryLabel(savedCompared[0])} · ${sectorLabel(state.data.teaching_industry)}${savedCompared[1] ? `（对比 ${countryLabel(savedCompared[1])}）` : ""}`
@@ -320,8 +349,15 @@ export function ShockLab({ meta, step: _step, state }: {
   const policyYear = groups.status === "success" ? groups.data?.policy_year : overview?.policy_year;
   // Only goods (ICIO A–C) are taxed.
   const isService = (code: string) => !/^[ABC]/.test(code);
-  // Whether a country is on the taxed list: τ is 0 for its services, so a row's τ cannot say it.
-  const countryTaxed = (code: string) => overview?.countries.find((row) => row.country === code)?.taxed ?? false;
+  // Whether a country is on the taxed list: τ is 0 for its services, so only a positive row τ can imply taxed when overview is absent.
+  const sliderRow = shownExample
+    ? representativeRow(rows, shownCountries, years.at(-1)) ?? lastRows[0]
+    : undefined;
+  const sliderCountry = sliderRow?.country ?? shownExample?.first ?? first;
+  const sliderIndustry = shownExample ? shownIndustry : industry;
+  const countryTaxed = (code: string) => overview?.countries.find((row) => row.country === code)?.taxed
+    ?? (code === sliderCountry ? (sliderRow?.teaching_tariff_rate_tau ?? 0) > 0 : rows.some((row) => row.country === code && row.teaching_tariff_rate_tau > 0));
+  const sliderTaxedKnown = Boolean(overview) || (sliderRow?.teaching_tariff_rate_tau ?? 0) > 0;
   const defaultTauPercent = Math.round((overview?.tariff_rate ?? 0.25) * 100);
   const canQuickSwitchCanAuto = countries.includes("CAN") && industryOptions.includes("C29");
   const quickSwitchCanAuto = canQuickSwitchCanAuto
@@ -340,15 +376,29 @@ export function ShockLab({ meta, step: _step, state }: {
     }
     const clickedTaxed = countryTaxed(code);
     const firstIsTaxed = countryTaxed(first);
-    choose();
     if (clickedTaxed) {
+      if (code === first) {
+        showToast(`${countryLabel(code)} 当前已是例子国家`, "info");
+        return;
+      }
+      choose();
       if (code === second) setSecond(first);
       setFirst(code);
       showToast(`已将例子国家设为 ${countryLabel(code)}（被加税）`, "info");
     } else if (firstIsTaxed && code !== first) {
+      if (code === second) {
+        showToast(`${countryLabel(code)} 当前已是对照国家`, "info");
+        return;
+      }
+      choose();
       setSecond(code);
       showToast(`已将对照国家设为 ${countryLabel(code)}（未被加税）`, "info");
     } else {
+      if (code === first) {
+        showToast(`${countryLabel(code)} 当前已是例子国家`, "info");
+        return;
+      }
+      choose();
       if (code === second) setSecond(first);
       setFirst(code);
       showToast(`已将例子国家设为 ${countryLabel(code)}`, "info");
@@ -356,24 +406,29 @@ export function ShockLab({ meta, step: _step, state }: {
   };
   const selectIndustryFromOverview = (code: string) => {
     if (!industryOptions.includes(code)) return;
+    if (code === industry) {
+      showToast(`${sectorLabel(code)} 当前已是例子行业`, "info");
+      return;
+    }
     choose();
     setIndustry(code);
     showToast(`已将例子行业切换为 ${sectorLabel(code)}`, "info");
   };
-  const sliderRow = shownExample
-    ? representativeRow(rows, shownCountries, years.at(-1)) ?? lastRows[0]
-    : undefined;
-  const sliderCountry = sliderRow?.country ?? shownExample?.first ?? first;
-  const sliderIndustry = shownExample ? shownIndustry : industry;
   const geoItems = useMemo(() => {
     if (!overview) return {};
     const map: Record<string, EconomyGeoTileDatum> = {};
     const rule = overview.taxed_rule;
+    const firstIsTaxed = overview.countries.find((item) => item.country === first)?.taxed ?? false;
     for (const row of overview.countries) {
       const xText = row.mean_exposure === 0 ? "0 个百分点" : `${percentagePoints(row.mean_exposure)} 个百分点`;
       const waveLabel = row.taxed
         ? `${WAVE_NAMES[row.wave] ?? `第 ${row.wave} 批`}被加税${row.start_year ? `（${row.start_year} 年起）` : ""}`
         : "未被加税对照组（X = 0）";
+      const actionLabel = row.taxed
+        ? (row.country === first ? "当前已是例子国家" : "点击设为上方例子国家")
+        : firstIsTaxed
+          ? (row.country === second ? "当前已是对照国家" : "点击设为对照国家")
+          : (row.country === first ? "当前已是例子国家" : "点击设为上方例子国家");
       map[row.country] = {
         value: row.mean_exposure * 100,
         formatted: xText,
@@ -385,7 +440,7 @@ export function ShockLab({ meta, step: _step, state }: {
           [`${overview.year} 年货物行业平均 X`, xText],
           ["行业覆盖", countryIndustryNote(row)],
           goodsBalance(row, rule),
-          ["操作", "点击设为上方例子国家"],
+          ["操作", actionLabel],
         ],
       };
     }
@@ -402,7 +457,7 @@ export function ShockLab({ meta, step: _step, state }: {
       ],
     };
     return map;
-  }, [overview]);
+  }, [overview, first, second]);
   // The tariff starts in two waves: a country's own start year ("第一批，2018 年起").
   const waves = overview?.waves.filter((wave) => wave.countries > 0) ?? [];
   const startYearOf = (code: string) => overview?.countries.find((row) => row.country === code)?.start_year ?? policyYear ?? undefined;
@@ -657,6 +712,7 @@ export function ShockLab({ meta, step: _step, state }: {
           industry={sliderIndustry}
           w={sliderRow?.teaching_export_share_w ?? 0}
           taxed={countryTaxed(sliderCountry)}
+          taxedKnown={sliderTaxedKnown}
           isImposer={isImposer(sliderCountry)}
           isService={isService(sliderIndustry)}
           defaultTauPercent={defaultTauPercent}
@@ -740,28 +796,43 @@ export function ShockLab({ meta, step: _step, state }: {
       <div className="controls viz-modes shock-overview-tabs">
         <div className="seg" role="tablist" aria-label="各国关税暴露展示视角">
           <button
+            ref={(node) => { overviewTabRefs.current[0] = node; }}
+            id={`${overviewTabsId}-tab-ranking`}
             type="button"
             role="tab"
             className={overviewTab === "ranking" ? "on" : undefined}
             aria-selected={overviewTab === "ranking"}
+            aria-controls={`${overviewTabsId}-panel-ranking`}
+            tabIndex={overviewTab === "ranking" ? 0 : -1}
+            onKeyDown={(event) => onOverviewTabKeyDown(event, 0)}
             onClick={() => setOverviewTab("ranking")}
           >
             国家排位
           </button>
           <button
+            ref={(node) => { overviewTabRefs.current[1] = node; }}
+            id={`${overviewTabsId}-tab-geo`}
             type="button"
             role="tab"
             className={overviewTab === "geo" ? "on" : undefined}
             aria-selected={overviewTab === "geo"}
+            aria-controls={`${overviewTabsId}-panel-geo`}
+            tabIndex={overviewTab === "geo" ? 0 : -1}
+            onKeyDown={(event) => onOverviewTabKeyDown(event, 1)}
             onClick={() => setOverviewTab("geo")}
           >
             地理示意格
           </button>
           <button
+            ref={(node) => { overviewTabRefs.current[2] = node; }}
+            id={`${overviewTabsId}-tab-industries`}
             type="button"
             role="tab"
             className={overviewTab === "industries" ? "on" : undefined}
             aria-selected={overviewTab === "industries"}
+            aria-controls={`${overviewTabsId}-panel-industries`}
+            tabIndex={overviewTab === "industries" ? 0 : -1}
+            onKeyDown={(event) => onOverviewTabKeyDown(event, 2)}
             onClick={() => setOverviewTab("industries")}
           >
             行业暴露 X
@@ -769,7 +840,7 @@ export function ShockLab({ meta, step: _step, state }: {
         </div>
       </div>
       {overviewTab === "ranking" && (
-        <div role="tabpanel" aria-label="国家排位">
+        <div id={`${overviewTabsId}-panel-ranking`} role="tabpanel" aria-labelledby={`${overviewTabsId}-tab-ranking`}>
           <p className="teaching-one-line">每条是一个国家 {overview.year} 年货物行业的平均 X；先画 X 最高的 15 个，可在图下展开全部。</p>
           <CountryExposureChart
             data={overview}
@@ -780,7 +851,7 @@ export function ShockLab({ meta, step: _step, state }: {
         </div>
       )}
       {overviewTab === "geo" && (
-        <div role="tabpanel" aria-label="地理示意格">
+        <div id={`${overviewTabsId}-panel-geo`} role="tabpanel" aria-labelledby={`${overviewTabsId}-tab-geo`}>
           <EconomyGeoGrid
             title={`${overview.year} 年美国关税加征波次与平均暴露度 X`}
             subtitle="颜色区分加税批次与暴露度 X 深浅（第二批带虚线边框）；点击或按回车将经济体设为上方跟踪例子。"
@@ -800,7 +871,7 @@ export function ShockLab({ meta, step: _step, state }: {
         </div>
       )}
       {overviewTab === "industries" && (
-        <div role="tabpanel" aria-label="行业暴露 X">
+        <div id={`${overviewTabsId}-panel-industries`} role="tabpanel" aria-labelledby={`${overviewTabsId}-tab-industries`}>
           {teachingIndustriesQuery.status !== "success" ? (
             <AsyncStateMessage
               status={teachingIndustriesQuery.status}

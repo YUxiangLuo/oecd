@@ -112,17 +112,17 @@ test("success receipt and toast cleanup wait for acknowledgement; failure never 
   spyOn(p.reportActions, "runReport").mockResolvedValueOnce(report("draft"))
     .mockRejectedValueOnce(new Error("网络中断"))
     .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
-  const view = render(<><ReportLab {...p} /><ToastHost /></>);
+  render(<><ReportLab {...p} /><ToastHost /></>);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "只生成草稿（不提交）" })); });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "生成并提交报告" })); });
   expect(screen.getByRole("alert").textContent).toContain("网络中断");
   expect(screen.queryByRole("dialog")).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "生成并提交报告" })); });
-  expect(view.container.querySelector(".toast-host")?.textContent).toContain("报告草稿已生成");
+  expect(document.querySelector(".toast-host")?.textContent).toContain("报告草稿已生成");
   expect(screen.queryByRole("dialog")).toBeNull();
   await act(async () => { resolve(report("pending")); });
   expect(screen.getByRole("dialog", { name: "报告已提交" })).toBeTruthy();
-  expect(view.container.querySelector(".toast-host")).toBeNull();
+  expect(document.querySelector(".toast-host")).toBeNull();
 });
 
 test.each([true, false])("graded regeneration requires confirmation (current: %s); cancellation and double clicks are safe", async (current) => {

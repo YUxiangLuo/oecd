@@ -84,6 +84,31 @@ export function browsedSelection(raw: unknown, countries: readonly string[]): In
  */
 export const COMPOSITION_MATERIAL_SCALE_NOTE = "记录的是各分项与总量的金额读数，报告中的构成图按占比作图；“占比 / 金额”只切换本页的显示方式，不改变记录的材料。";
 
+/** Canonicalize only the selection fields that define the recorded chart for `sel.view` so exploring
+ *  other views (`trail`, `axes`, `limit`, single `year`, `map_mode`) never invalidates `matches` on return. */
+function recordedSelectionSignature(sel: IndicatorSelection, hasAlternateComposition: boolean): string {
+  const entities = selectionEntities(sel);
+  const compSide = sel.composition_side === "alternate" && hasAlternateComposition ? "alternate" : "primary";
+  switch (sel.view) {
+    case "trend":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.metric, sel.start, sel.end]);
+    case "comparison":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.metric, sel.year]);
+    case "composition":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.year, compSide]);
+    case "evolution":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.start, sel.end, compSide]);
+    case "directions":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.start, sel.end]);
+    case "segments":
+      return JSON.stringify([sel.view, entities, sel.industry, sel.year]);
+    case "industry":
+      return JSON.stringify([sel.view, entities, sel.metric, sel.year, sel.limit]);
+    default:
+      return JSON.stringify([sel.view]);
+  }
+}
+
 export function IndicatorExplorer({
   meta,
   step,
@@ -533,14 +558,13 @@ export function IndicatorExplorer({
                 ? `${joinCountries(missingCountries)}在${timeView ? "所选年份范围" : ` ${year} 年`}${industry ? `（${sectorLabel(industry)}）` : ""}缺少数据（缺少的数据留空，不当作 0）；请${missingFix.join("、").replace(/、([^、]+)$/, "或$1")}。`
                 : `所选国家没有同一${timeView ? "组年份" : "年份"}的数据，无法并列比较；请${timeView ? "调整年份范围" : "换一个年份"}或换国家。`;
   const indicatorName = composition ? `${topic.themeLabel}${side === "alternate" ? " · 后向" : ""}` : view === "directions" ? "前后向 GVC 段长度与位置" : view === "positioning" ? `定位图（横轴 ${label(axes.x)} · 纵轴 ${label(axes.y)}）` : view === "structure" ? "四类生产活动 · 行业" : view === "segments" ? "前后向三段长度" : label(metric);
+  const hasAlternateComposition = Boolean(topic.composition?.alternate);
   const matches =
     canSave &&
+    Boolean(state.data?.indicator_selection) &&
     materialKey(saved) === materialKey(pending) &&
-    // `others` is an array, so compare by value rather than by reference.
-    Object.entries(selection).every(
-      ([key, value]) =>
-        JSON.stringify(state.data?.indicator_selection?.[key as keyof IndicatorSelection]) === JSON.stringify(value),
-    );
+    recordedSelectionSignature(selection, hasAlternateComposition) ===
+      recordedSelectionSignature(state.data!.indicator_selection!, hasAlternateComposition);
   // Recorded on request after submission: the confirmation then says to update the report on step 15.
   const [rechosen, setRechosen] = useState(false);
   // Recorded on the student's request only (the button under the chart): the report calls it 学生选定.
@@ -554,6 +578,44 @@ export function IndicatorExplorer({
     years: timeView ? chartYears : [year],
     readings: pending.length,
   });
+  const savedMaterialSummary = (() => {
+    const savedLabel = typeof state.data?.material_label === "string" ? state.data.material_label.trim() : "";
+    if (savedLabel) return savedLabel;
+    if (!saved.length) return "";
+    if (matches) return materialLabel();
+    const savedCountries = [...new Set(saved.map((item) => item.country).filter(Boolean))];
+    const savedYears = [...new Set(saved.map((item) => item.year))].sort((a, b) => a - b);
+    const savedIndustries = [...new Set(saved.map((item) => item.industry).filter((val): val is string => Boolean(val)))];
+    const savedMetrics = [...new Set(saved.map((item) => item.metric).filter((val): val is string => Boolean(val)))];
+    const savedSel = state.data?.indicator_selection;
+    const savedComp = savedSel?.view === "composition" || savedSel?.view === "evolution" || saved[0]?.source === "explicit-indicator-composition";
+    const savedAlt = savedSel?.composition_side === "alternate" && hasAlternateComposition;
+    const savedView = savedSel
+      ? `${lenses.find((lens) => lens.key === (savedSel.view === "composition" || savedSel.view === "evolution" ? "composition" : savedSel.view))?.label ?? "已记录图表"}${savedComp && savedAlt ? " · 后向" : ""}`
+      : saved[0]?.source === "explicit-indicator-composition"
+        ? topic.themeLabel
+        : saved[0]?.source === "explicit-indicator-trend"
+          ? "历年变化"
+          : "国家对比";
+    const savedMetricText = savedComp
+      ? "各分项与总量"
+      : savedSel?.view === "directions"
+        ? "前后向 GVC 段长度与位置"
+        : savedSel?.view === "segments"
+          ? "前后向三段长度"
+          : savedMetrics.length === 1
+            ? label(savedMetrics[0])
+            : `${savedMetrics.length} 项指标`;
+    return vizMaterialLabel({
+      view: savedView,
+      metric: savedMetricText,
+      countries: savedCountries,
+      industry: savedIndustries.length === 1 && savedSel?.view !== "industry" ? savedIndustries[0] : undefined,
+      allIndustries: savedIndustries.length > 1 || savedSel?.view === "industry",
+      years: savedYears,
+      readings: saved.length,
+    });
+  })();
   const recordCurrent = () => state.save({
     compared: selected,
     observations: pending,
@@ -1422,7 +1484,7 @@ export function IndicatorExplorer({
       <MaterialCard
         state={saved.length ? "recorded" : !validYears || !canSave ? "blocked" : "missing"}
         summary={saved.length
-          ? state.data?.material_label
+          ? savedMaterialSummary
           : !validYears ? "请先修正年份范围，当前图表才能被记录。"
           : !canSave ? `${view === "positioning" || view === "structure" ? "" : "当前图表暂不能记录："}${blockedReason}`
           : NOT_RECORDED_HINT}

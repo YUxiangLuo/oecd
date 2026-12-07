@@ -262,7 +262,7 @@ export interface WorkbenchPresetTrigger {
   spec: ModelSpec;
 }
 
-export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse, baselines, state, reportCustomResults, reportOutdated = false, presetTrigger = null }: {
+export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse, baselines, state, reportCustomResults, reportOutdated = false, presetTrigger = null, onPresetHandled }: {
   stepNumber: number;
   outcome: RegressionOutcome;
   /** The course default model on this step's Y: the first column of the regression table. */
@@ -275,6 +275,8 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   reportOutdated?: boolean;
   /** One-shot trigger from an external preset strip: opens & runs the requested spec once per unique id. */
   presetTrigger?: WorkbenchPresetTrigger | null;
+  /** Invoked once a presetTrigger id has started running so the parent can clear it before unmount. */
+  onPresetHandled?: (id: number) => void;
 }) {
   const optionsQuery = useAsync<WorkbenchOptions>(() => api.regressionOptions(), ["regression-options"]);
   const options = optionsQuery.status === "success" ? optionsQuery.data ?? null : null;
@@ -290,7 +292,8 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   const stepBaseline = defaultResponse.design.baseline;
   // The Y the models are run on: the step's Y unless the student chose another of the family. The first column is
   // then that Y's default model (computed once, cached by the server as the overview already computed it).
-  const [yKey, setYKey] = useState<string>(draft.baseline ?? stepBaseline);
+  // Opening from a quick preset chip under the default-Y result card always starts on stepBaseline.
+  const [yKey, setYKey] = useState<string>(() => presetTrigger ? stepBaseline : (draft.baseline ?? stepBaseline));
   const [defaultRuns, setDefaultRuns] = useState<Record<string, RegressionResponse>>({});
   const [yError, setYError] = useState<string | null>(null);
   const [loadingY, setLoadingY] = useState(false);
@@ -361,22 +364,33 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   const reportBoxRef = useRef<HTMLElement | null>(null);
   const statusRef = useRef<HTMLDivElement | null>(null);
   const lastHandledTriggerId = useRef<number | null>(null);
-  const runPresetRef = useRef<((model: ModelSpec) => void) | null>(null);
+  const runPresetRef = useRef<((model: ModelSpec, baselineOverride?: string) => void) | null>(null);
+  const onPresetHandledRef = useRef(onPresetHandled);
+  onPresetHandledRef.current = onPresetHandled;
   // Leaving the step (or the page) stops a calculation still running; its answer would land nowhere.
   useEffect(() => () => controller.current?.abort(), []);
-  // One-shot external preset trigger (e.g. QuickPresetStrip): deferred via 0ms timer with cleanup so
-  // React 19 StrictMode mount/cleanup/remount never double-fires or aborts the triggered request.
+  // One-shot external preset trigger (e.g. QuickPresetStrip): switches back to stepBaseline if another Y was
+  // selected, and defers via 0ms timer with cleanup so React 19 StrictMode mount/cleanup/remount never double-fires.
   useEffect(() => {
-    if (!presetTrigger || !options || !defaultForY || running) return;
-    if (lastHandledTriggerId.current === presetTrigger.id) return;
+    if (!presetTrigger || lastHandledTriggerId.current === presetTrigger.id) return;
+    if (yKey !== stepBaseline) {
+      controller.current?.abort();
+      setYKey(stepBaseline);
+      setComputed(null);
+      setDetailColumn(0);
+      setYError(null);
+      return;
+    }
+    if (!options || !defaultForY || running) return;
     const { id, spec: triggerSpec } = presetTrigger;
     const timer = window.setTimeout(() => {
       if (lastHandledTriggerId.current === id) return;
       lastHandledTriggerId.current = id;
-      runPresetRef.current?.(triggerSpec);
+      runPresetRef.current?.(triggerSpec, stepBaseline);
+      onPresetHandledRef.current?.(id);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [presetTrigger, options, defaultForY, running]);
+  }, [presetTrigger, yKey, stepBaseline, options, defaultForY, running]);
 
   if (optionsQuery.status === "error") {
     return <div className="error-box" role="alert">可选的设定没有加载成功：{optionsQuery.error}<button type="button" className="secondary" onClick={optionsQuery.retry}>重试</button></div>;
@@ -385,11 +399,17 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
 
   const perPoint = (stat: CoefStat, snapshot: CustomResultSnapshot, digits?: number) => perPointReading(outcome, stat, snapshot, digits);
   const label = (model: ModelSpec) => shownModelLabel(model, options);
-  const changeSpec = (next: ModelSpec) => {
+  const changeSpec = (next: ModelSpec, baselineOverride?: string) => {
+    const activeY = baselineOverride ?? yKey;
     setLocalSpec(next);
     // A refused calculation's message stays until its wait is over (the button counts down beside it).
     if (retryWait === 0) setError(null);
-    state.saveView?.({ custom_draft: { ...draft, spec: next } });
+    state.saveView?.({
+      custom_draft: {
+        ...(activeY !== stepBaseline ? { baseline: activeY } : {}),
+        spec: next,
+      },
+    });
   };
   /** Another Y of the family: the table starts again from that Y's default model (a computed model is on one Y). */
   const changeY = (key: string) => {
@@ -411,8 +431,10 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
   // The form's settings differ from the last computed model; whether they are shown anyway (the default model, the
   // reported one) is settled below (inStep), and only then are the details "待重算".
   const computedDiffers = Boolean(computed && !current);
-  const run = async (model: ModelSpec) => {
-    if (!defaultForY || running || model.x_lags.length === 0) return;
+  const run = async (model: ModelSpec, baselineOverride?: string) => {
+    const targetY = baselineOverride ?? yKey;
+    const targetDefault = targetY === stepBaseline ? defaultResponse : defaultRuns[targetY] ?? null;
+    if (!targetDefault || running || model.x_lags.length === 0) return;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
@@ -420,7 +442,7 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
     setRunningSpec(model);
     setError(null);
     try {
-      const response = await api.runRegression(outcome, request.signal, yKey, canonicalSpec(model, options));
+      const response = await api.runRegression(outcome, request.signal, targetY, canonicalSpec(model, options));
       if (response.model_snapshot?.version !== options.version || !response.design.spec) {
         throw new Error("页面版本已更新，请刷新页面后再计算");
       }
@@ -429,7 +451,7 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
       const preset = options.presets.find((item) => sameSpec(item.spec, response.design.spec!, options));
       const snapshot = snapshotOf(response);
       const total = preset ? xSum(snapshot, response.design.spec!) : null;
-      if (preset && total) setPresetTotals((all) => ({ ...all, [`${yKey}:${preset.key}`]: perPoint(total, snapshot) }));
+      if (preset && total) setPresetTotals((all) => ({ ...all, [`${targetY}:${preset.key}`]: perPoint(total, snapshot) }));
       // The status line (a live region) says what was computed; no second announcement.
       setAnnouncement("");
     } catch (cause) {
@@ -454,9 +476,9 @@ export function RegressionModelWorkbench({ stepNumber, outcome, defaultResponse,
     }
   };
   /** A preset: its model goes into the form and is computed at once. */
-  const runPreset = (model: ModelSpec) => {
-    changeSpec(model);
-    void run(model);
+  const runPreset = (model: ModelSpec, baselineOverride?: string) => {
+    changeSpec(model, baselineOverride);
+    void run(model, baselineOverride);
   };
   runPresetRef.current = runPreset;
 

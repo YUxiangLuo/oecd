@@ -16,9 +16,9 @@ export interface TeachingExampleSelection {
 
 /**
  * The example followed from step 10 into steps 11–14: a country and an optional comparison country.
- * Defaults to Canada vs Costa Rica in motor vehicles: both sell most of those exports to the US, but only Canada
- * has a goods surplus with the US and is taxed (v7 rule), so the pair shows that X comes from the tariff, not from
- * export dependence alone. Australia is the untaxed comparison (well known, 19% of its C29 exports go to the US); South Africa, Costa Rica and Peru are the fallbacks. A saved selection with one country stays a single example (second is "").
+ * Defaults to Canada vs Australia (CAN vs AUS) in motor vehicles: Canada has a goods surplus with the US and is taxed
+ * (v7 rule), while Australia is the untaxed comparison (well known, 19% of its C29 exports go to the US), so the pair
+ * shows that X comes from the tariff, not from export dependence alone; South Africa, Costa Rica and Peru are the fallbacks. A saved selection with one country stays a single example (second is "").
  * The industry is the saved one, else always C29 (the autos reason above), never the industry last seen on step 9.
  */
 export function teachingExample(

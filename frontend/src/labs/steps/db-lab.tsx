@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { sameJsonValue } from "../../session-store";
 import { MaterialCard } from "../../material-card";
 import { LabeledControl, ScrollableRegion } from "../../a11y";
 import { api } from "../../api";
@@ -207,6 +206,28 @@ export function isCapturedDbCell(
     && observation.row === cell.row
     && observation.column === cell.column
     && observation.value === cell.value;
+}
+
+function isSameCapturedObservation(
+  selected: DbStepState["observation"],
+  candidate: DbStepState["observation"],
+  fallbackTable: DbTableKind,
+): boolean {
+  if (!selected || !candidate) return false;
+  if (selected.year != null && candidate.year != null && selected.table && candidate.table) {
+    return isCapturedDbCell(selected, {
+      year: candidate.year,
+      table: candidate.table as DbTableKind,
+      row: candidate.row,
+      column: candidate.column,
+      value: candidate.value,
+    });
+  }
+  return (selected.table ?? fallbackTable) === (candidate.table ?? fallbackTable)
+    && selected.year === candidate.year
+    && selected.row === candidate.row
+    && selected.column === candidate.column
+    && selected.value === candidate.value;
 }
 
 export function formatYColumnHeader(column: string): string {
@@ -1064,8 +1085,11 @@ export function DbLab({ state, releaseMeta }: { state: StepStateApi<DbStepState>
         pickedObservation={state.materialLocked ? pickedCell?.observation : undefined}
         locked={state.materialLocked}
         onCapture={(patch) => {
-          if (state.materialLocked) setPickedCell(patch);
-          else state.save(withDbLabel(patch, table));
+          if (state.materialLocked) {
+            setPickedCell(isSameCapturedObservation(selectedObservation, patch.observation, table) ? null : patch);
+          } else {
+            state.save(withDbLabel(patch, table));
+          }
           setCellExpandSignal((value) => value + 1);
         }}
       />
@@ -1083,7 +1107,7 @@ export function DbLab({ state, releaseMeta }: { state: StepStateApi<DbStepState>
           : "点表中其他数值即改为记录那一格。"}
         locked={state.materialLocked}
         rechosen={rechosen && !pickedCell}
-        action={state.materialLocked && pickedCell?.observation && !sameJsonValue(pickedCell.observation, selectedObservation)
+        action={state.materialLocked && pickedCell?.observation && !isSameCapturedObservation(selectedObservation, pickedCell.observation, table)
           ? { label: `改为记录 ${dbObservationSentence((pickedCell.observation.table as DbTableKind | undefined) ?? table, pickedCell.observation.row, pickedCell.observation.column)} = ${fmtDb(pickedCell.observation.value)} 百万美元（之后需在步骤 15 更新报告）`,
             onClick: () => { state.save(withDbLabel(pickedCell, table)); setPickedCell(null); setRechosen(true); } }
           : null}

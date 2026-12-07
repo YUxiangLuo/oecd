@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test, type Mock } from "bun:test";
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api } from "../../api";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Meta, ObservedIndustryTrendsResponse, Step, TeachingCountriesResponse, TeachingIndustriesResponse } from "../../types";
@@ -438,6 +438,7 @@ test("a fresh step 10 always opens on C29 (the autos example), whatever step 9 l
   const kept = mock(() => {});
   const saved = {
     compared: ["CAN", "AUS"], teaching_industry: "C26", teaching_example_chosen: true,
+    material_label: "例子：CAN 加拿大（被加税） 对 AUS 澳大利亚 · C26 计算机电子光学",
     teaching_observation: { country: "CAN", industry: "C26", year: 2020, teaching_export_share_w: 0.5, teaching_tariff_rate_tau: 0.25, teaching_tariff_exposure: 0.125, version: "step10-tariff-teaching-v5" },
   };
   render(<ShockLab meta={meta} step={step} state={tenState(saved, kept)} />);
@@ -1069,10 +1070,19 @@ for (const locked of [false, true]) test(`service labels already saved ${locked 
     expect(materialChip()).toBe("已记录");
     expect(summaryLines()[0]).toContain("该行业未加税（国家税况暂不可用）");
     expect(document.querySelector(".teaching-example-hint")?.textContent).toContain("也可能是行业不加税");
+    // While overview is unavailable, saved material is never overwritten with an incomplete label.
+    expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(materialSummary()).toBe("例子：CAN 加拿大（被加税） 对 AUT 奥地利（未被加税） · O 公共管理与国防（非货物行业，不加税）"));
     expect(series).toHaveBeenCalledTimes(1);
-    expect(save).not.toHaveBeenCalled();
+    if (locked) {
+      expect(save).not.toHaveBeenCalled();
+    } else {
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith({
+        material_label: "例子：CAN 加拿大（被加税） 对 AUT 奥地利（未被加税） · O 公共管理与国防（非货物行业，不加税）",
+      });
+    }
     expect(JSON.stringify(saved)).toBe(before);
   } finally {
     groups.mockRestore();
@@ -1292,6 +1302,152 @@ test("Wave 2-B: Step 10 integrates TariffExposureSlider, 3-tab Card 4 (lazy Tab 
     ),
   );
   expect(document.querySelector(".observed-industry-trends-card")).not.toBeNull();
+
+  groups.mockRestore();
+  series.mockRestore();
+  cleanup();
+});
+
+test("F-09: while overview is pending, TariffExposureSlider uses row τ > 0 fallback and patches material_label once overview arrives", async () => {
+  const meta: Meta = {
+    years: tenYears,
+    countries: ["AUT", "CAN", "USA"],
+    sectors: ["C29"],
+  };
+  const groups = tenGroups();
+  let resolveCountries!: (value: TeachingCountriesResponse) => void;
+  countriesSpy.mockImplementationOnce(() => new Promise((resolve) => { resolveCountries = resolve; }));
+  const series = tenSeries((selected, industry) =>
+    selected.flatMap((country) => tenRows(country, industry, country === "CAN" ? 0.5 : 0.3, country === "CAN")),
+  );
+  const saves: Record<string, unknown>[] = [];
+  function StatefulShock() {
+    const [data, setData] = useState<Record<string, unknown> | undefined>(undefined);
+    return (
+      <ShockLab
+        meta={meta}
+        step={step}
+        state={{
+          data: data as never,
+          save: (patch) => {
+            saves.push(patch as Record<string, unknown>);
+            setData((cur) => ({ ...(cur ?? {}), ...(patch as Record<string, unknown>) }));
+          },
+          complete: false,
+          syncing: false,
+          syncError: null,
+          syncNow: () => {},
+        }}
+      />
+    );
+  }
+  render(<StatefulShock />);
+  await waitFor(() => expect(document.querySelector(".tariff-exposure-slider")).not.toBeNull());
+  // CAN has τ = 25% in series rows -> slider knows CAN is taxed even before overview arrives!
+  expect(document.querySelector(".tariff-exposure-slider")!.textContent).not.toContain("在课程默认情景中未被加税");
+  expect(screen.getByRole("button", { name: "25% 默认" })).toBeTruthy();
+
+  // Initial auto-save arrived before overview: material_label lacks tax suffixes
+  await waitFor(() => expect(saves.length).toBe(1));
+  expect(saves[0].material_label).toBe("例子：CAN 加拿大 对 AUT 奥地利 · C29 汽车及零部件");
+
+  // Once overview resolves, material_label is patched with tax suffixes!
+  await act(async () => { resolveCountries(countriesOverview); });
+  await waitFor(() => expect(saves.at(-1)?.material_label).toBe("例子：CAN 加拿大（被加税） 对 AUT 奥地利（未被加税） · C29 汽车及零部件"));
+
+  groups.mockRestore();
+  series.mockRestore();
+  cleanup();
+});
+
+test("F-09: while overview fails on an untaxed single country (τ = 0), TariffExposureSlider suppresses untaxed claim via taxedKnown=false", async () => {
+  const meta: Meta = { years: tenYears, countries: ["AUT", "CAN", "USA"], sectors: ["C29"] };
+  const groups = tenGroups();
+  countriesSpy.mockRejectedValueOnce(new Error("overview down"));
+  const series = tenSeries((selected, industry) => selected.flatMap((country) => tenRows(country, industry, 0.4, false)));
+  render(<ShockLab meta={meta} step={step} state={tenState({ compared: ["AUT"], teaching_industry: "C29", teaching_example_chosen: true })} />);
+  await waitFor(() => expect(document.querySelector(".tariff-exposure-slider")).not.toBeNull());
+  expect(document.querySelector(".tariff-exposure-slider")!.textContent).not.toContain("在课程默认情景中未被加税");
+  groups.mockRestore();
+  series.mockRestore();
+  cleanup();
+});
+
+test("P2-08 & P2-11: ShockLab overview tabs support WAI-ARIA keyboard navigation, idempotent country clicks, and accurate geoItems hover actions", async () => {
+  const meta: Meta = {
+    years: tenYears,
+    countries: ["AUT", "CAN", "CRI", "MEX", "USA"],
+    sectors: ["C29"],
+  };
+  const groups = tenGroups();
+  const series = tenSeries((selected, industry) =>
+    selected.flatMap((country) => tenRows(country, industry, 0.4, country === "CAN" || country === "CRI")),
+  );
+  const saves: Record<string, unknown>[] = [];
+  function StatefulDefault() {
+    const [data, setData] = useState<Record<string, unknown> | undefined>(undefined);
+    return (
+      <ShockLab
+        meta={meta}
+        step={step}
+        state={{
+          data: data as never,
+          save: (patch) => {
+            saves.push(patch as Record<string, unknown>);
+            setData((cur) => ({ ...(cur ?? {}), ...(patch as Record<string, unknown>) }));
+          },
+          complete: false,
+          syncing: false,
+          syncError: null,
+          syncNow: () => {},
+        }}
+      />
+    );
+  }
+  render(<StatefulDefault />);
+  await waitFor(() => expect(saves.length).toBeGreaterThanOrEqual(1));
+  expect(saves.at(-1)?.teaching_example_chosen).toBe(false);
+
+  // Card 4 WAI-ARIA tabs: roving tabIndex, aria-controls, aria-labelledby, ArrowRight / End / Home / ArrowLeft
+  const tablist = await screen.findByRole("tablist", { name: "各国关税暴露展示视角" });
+  const card4 = tablist.closest("section")!;
+  const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs).toHaveLength(3);
+  expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+  const panel0 = within(card4).getByRole("tabpanel");
+  expect(tabs[0].getAttribute("aria-controls")).toBe(panel0.id);
+  expect(panel0.getAttribute("aria-labelledby")).toBe(tabs[0].id);
+
+  tabs[0].focus();
+  fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+  expect(document.activeElement).toBe(tabs[1]);
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  const panel1 = within(card4).getByRole("tabpanel");
+  expect(tabs[1].getAttribute("aria-controls")).toBe(panel1.id);
+  expect(panel1.getAttribute("aria-labelledby")).toBe(tabs[1].id);
+
+  // In geo grid: default selection is CAN (first, taxed) vs AUT (second, untaxed since AUS not in meta)
+  // Clicking CAN (already first) and AUT (already second) must NOT flip teaching_example_chosen to true!
+  const savesBefore = saves.length;
+  fireEvent.click(document.querySelector('[data-code="CAN"]')!);
+  fireEvent.click(document.querySelector('[data-code="AUT"]')!);
+  expect(saves.length).toBe(savesBefore);
+  expect(saves.at(-1)?.teaching_example_chosen).toBe(false);
+
+  // Hovering CAN shows 当前已是例子国家; hovering AUT shows 当前已是对照国家; hovering MEX (another untaxed) shows 点击设为对照国家
+  fireEvent.mouseMove(document.querySelector('[data-code="CAN"]')!, { clientX: 20, clientY: 20 });
+  expect(document.querySelector(".hover-tip")?.textContent).toContain("当前已是例子国家");
+  fireEvent.mouseMove(document.querySelector('[data-code="AUT"]')!, { clientX: 20, clientY: 20 });
+  expect(document.querySelector(".hover-tip")?.textContent).toContain("当前已是对照国家");
+  fireEvent.mouseMove(document.querySelector('[data-code="MEX"]')!, { clientX: 20, clientY: 20 });
+  expect(document.querySelector(".hover-tip")?.textContent).toContain("点击设为对照国家");
+
+  fireEvent.keyDown(tabs[1], { key: "End" });
+  expect(document.activeElement).toBe(tabs[2]);
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(tabs[2], { key: "Home" });
+  expect(document.activeElement).toBe(tabs[0]);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
 
   groups.mockRestore();
   series.mockRestore();

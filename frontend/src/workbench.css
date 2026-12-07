@@ -840,7 +840,15 @@ dl.teaching-definitions dd { margin: 0; }
   width: auto; height: auto; padding: 3px 9px; min-height: 26px;
   font-size: 12px; line-height: 1.2; white-space: nowrap;
 }
+.network-compare-btn[aria-disabled="true"] { opacity: 0.65; cursor: default; }
 
 .shock-overview-tabs { margin: 8px 0 10px; }
+
+@media print {
+  .reg-page-links,
+  .shock-overview-tabs {
+    display: none !important;
+  }
+}
 
 

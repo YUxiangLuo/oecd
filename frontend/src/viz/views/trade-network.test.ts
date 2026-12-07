@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { addInspectedCountry } from "../../labs/steps/viz/scaffold";
+import { clearToasts, ToastHost } from "../../toast";
 import {
   NetworkViz,
   DEFAULT_NETWORK_EDGE_THRESHOLD,
@@ -72,6 +73,48 @@ describe("network fullscreen activation", () => {
     const afterClear = networkNodeActivation("USA", "USA", true).selected;
     expect(afterClear).toBeNull();
     expect(addInspectedCountry(["CHN", "USA"], afterClear ?? "", allowed)).toEqual(["CHN", "USA"]);
+  });
+
+  test("clicking 当前国家 A in global-network detail panel sets aria-disabled and gives view-switch guidance instead of calling onToggleCompareCountry", () => {
+    const toggled: string[] = [];
+    const data = {
+      nodes: [
+        { country: "CHN", gvc_production_share: 0.4, "weighted degree": 150, gross_exports: 100 },
+        { country: "USA", gvc_production_share: 0.3, "weighted degree": 120, gross_exports: 90 },
+      ],
+      edges: [{ source: "CHN", target: "USA", flow: 100 }],
+    };
+    clearToasts();
+    try {
+      render(
+        createElement(
+          "div",
+          null,
+          createElement(NetworkViz, {
+            data,
+            comparedCountries: ["CHN", "USA"],
+            onToggleCompareCountry: (c) => toggled.push(c),
+          }),
+          createElement(ToastHost),
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /^CHN 中国，/ }));
+      const dialog = screen.getByRole("dialog");
+      const primaryBtn = within(dialog).getByRole("button", { name: "当前国家 A" });
+      expect(primaryBtn.getAttribute("aria-disabled")).toBe("true");
+      expect(primaryBtn.getAttribute("aria-pressed")).toBe("true");
+
+      fireEvent.click(primaryBtn);
+      expect(toggled).toEqual([]);
+      const toastHost = document.body.querySelector<HTMLElement>('[data-toast-host="true"]');
+      expect(toastHost).not.toBeNull();
+      expect(toastHost?.inert).toBe(false);
+      expect(toastHost?.textContent).toContain("CHN 中国 已是本步国家 A；切换到“历年变化”或“行业排名”视角可更换国家 A");
+      expect(toastHost?.textContent).not.toContain("上方“国家 A”下拉框");
+    } finally {
+      clearToasts();
+      cleanup();
+    }
   });
 });
 

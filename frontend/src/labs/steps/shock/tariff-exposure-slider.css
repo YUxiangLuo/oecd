@@ -178,3 +178,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tes-bar-fill { transition: none; }
 }
+@media print {
+  .tariff-exposure-slider { display: none !important; }
+}

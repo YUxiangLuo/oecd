@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FullscreenPanel, FullscreenTriggerSlot, lockFullscreenScroll } from "./fullscreen-panel";
+import { FullscreenPanel, FullscreenTriggerSlot, isolateFullscreenSiblings, lockFullscreenScroll } from "./fullscreen-panel";
 import { SyncProblemContext } from "./sync-problem";
 import { ColumnInfo } from "./table-aids";
+import { clearToasts, showToast, ToastHost } from "./toast";
 
 function scrollTarget(overflow = "", overflowY = "") {
   return { style: { overflow, overflowY } };
@@ -160,5 +161,40 @@ describe("FullscreenPanel keyboard place", () => {
     // Expanded, the slot is empty and the bar carries the exit button.
     expect(screen.queryByRole("button", { name: "全屏查看：中间投入 Z" })).toBeNull();
     expect(screen.getByRole("button", { name: "退出中间投入 Z全屏工作区" })).toBeTruthy();
+  });
+
+  test("ToastHost portals to document.body with data-toast-host=true, z-index 120, and stays non-inert during fullscreen isolation", async () => {
+    clearToasts();
+    const sibling = document.createElement("div");
+    sibling.className = "app-sibling";
+    document.body.append(sibling);
+    const modalBranch = document.createElement("div");
+    const dialogNode = document.createElement("div");
+    modalBranch.append(dialogNode);
+    document.body.append(modalBranch);
+
+    try {
+      const view = render(<ToastHost />);
+      act(() => { showToast("已加入对比：JPN 日本", "success"); });
+
+      const host = document.body.querySelector<HTMLElement>('[data-toast-host="true"]');
+      expect(host).not.toBeNull();
+      expect(host?.parentElement).toBe(document.body);
+      expect(view.container.querySelector('[data-toast-host="true"]')).toBeNull();
+      expect(host?.textContent).toContain("已加入对比：JPN 日本");
+
+      const restore = isolateFullscreenSiblings(dialogNode);
+      expect(sibling.inert).toBe(true);
+      expect(host?.inert).toBe(false);
+      restore();
+      expect(sibling.inert).toBe(false);
+
+      const shellCss = await Bun.file(new URL("./course-shell.css", import.meta.url)).text();
+      expect(shellCss).toMatch(/\.toast-host\s*\{[^}]*z-index:\s*120;/);
+    } finally {
+      clearToasts();
+      sibling.remove();
+      modalBranch.remove();
+    }
   });
 });

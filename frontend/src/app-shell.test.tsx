@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CourseSidebar, CourseStageStepper, NarrowWindowNotice, stageTargetStep, StepFooter, StepHeader, StudentTopbar } from "./app-shell";
 import { SYSTEM_NAME } from "./product-copy";
 import type { StepsResponse } from "./types";
@@ -231,4 +231,31 @@ test("5-stage horizontal guidance bar tracks per-stage progress and jumps to the
     null,
     1,
   )).toBe(2);
+});
+
+test("StepHeader ← 上一步 uses aria-disabled instead of native disabled so focus stays on the button when arriving at Step 1", () => {
+  const steps = stepsData.steps;
+  const navigated: number[] = [];
+  const { rerender } = render(
+    <StepHeader step={steps[1]} previous={steps[0]} next={steps[2]} stageName="测试阶段" totalSteps={15} onNavigate={(n) => navigated.push(n)} />,
+  );
+  const prevBtn = screen.getByRole("button", { name: "← 上一步" }) as HTMLButtonElement;
+  expect(prevBtn.disabled).toBe(false);
+  expect(prevBtn.getAttribute("aria-disabled")).toBe("false");
+  prevBtn.focus();
+  expect(document.activeElement).toBe(prevBtn);
+
+  fireEvent.click(prevBtn);
+  expect(navigated).toEqual([1]);
+
+  rerender(
+    <StepHeader step={steps[0]} previous={undefined} next={steps[1]} stageName="测试阶段" totalSteps={15} onNavigate={(n) => navigated.push(n)} />,
+  );
+  expect(prevBtn.disabled).toBe(false);
+  expect(prevBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(prevBtn);
+
+  // Clicking while aria-disabled at Step 1 is a no-op
+  fireEvent.click(prevBtn);
+  expect(navigated).toEqual([1]);
 });

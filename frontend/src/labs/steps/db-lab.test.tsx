@@ -248,6 +248,60 @@ describe("step 1 after the report is submitted", () => {
     expect(card.querySelector(".material-card-how")!.textContent).toContain("请到步骤 15 更新报告并重新提交给老师。");
     expect(card.querySelector(".material-card-action")).toBeNull();
   });
+
+  test("clicking the already-recorded ✓ cell (including auto: true) under materialLocked never offers 改为记录 or strips auto: true", async () => {
+    spyOn(api, "dbMeta").mockResolvedValue(DB_META);
+    spyOn(api, "dbSlice").mockResolvedValue({
+      ...SLICE,
+      columns: ["USA_D01T02", "CHN_D01T02"],
+      rows: [{ row: "CHN_D01T02", USA_D01T02: 228.0672, CHN_D01T02: 10 }],
+    });
+    const autoRecorded = {
+      row: "CHN_D01T02",
+      column: "USA_D01T02",
+      value: 228.0672,
+      year: 2020,
+      table: "z",
+      row_country: "CHN",
+      col_country: "USA",
+      row_sector: "",
+      col_sector: "",
+      auto: true,
+    };
+    const saved: unknown[] = [];
+    render(
+      <DbLab
+        state={{
+          data: { observation: autoRecorded },
+          save: (patch) => { saved.push(patch); },
+          complete: true,
+          syncing: false,
+          syncError: null,
+          syncNow: () => {},
+          materialLocked: true,
+        }}
+        releaseMeta={null}
+      />,
+    );
+
+    const recordedBtn = await screen.findByRole("button", { name: /→ USA 美国·D01T02[^（]*（列·使用方）.*已记录$/ });
+    const otherBtn = screen.getByRole("button", { name: /→ CHN 中国·D01T02[^（]*（列·使用方），值 10 百万美元，未记录$/ });
+    const card = document.getElementById("step-material-action")!;
+
+    // Clicking the already-recorded ✓ cell directly must NOT offer "改为记录..."
+    await act(async () => { fireEvent.click(recordedBtn); });
+    expect(card.querySelector(".material-card-action")).toBeNull();
+    expect(recordedBtn.className).toContain("selected");
+    expect(recordedBtn.className).not.toContain("picked");
+
+    // Clicking another cell stages pickedCell, then clicking the ✓ cell clears pickedCell and hides "改为记录..."
+    await act(async () => { fireEvent.click(otherBtn); });
+    expect(card.querySelector(".material-card-action")).not.toBeNull();
+    await act(async () => { fireEvent.click(recordedBtn); });
+    expect(card.querySelector(".material-card-action")).toBeNull();
+    expect(otherBtn.className).not.toContain("picked");
+    expect(saved.filter((patch) => (patch as { observation?: unknown }).observation)).toHaveLength(0);
+  });
 });
 
 describe("step 1 round 10 fixes", () => {

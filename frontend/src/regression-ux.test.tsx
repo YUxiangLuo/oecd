@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { api } from "./api";
 import { RegressionRequestError, RegressionRunLab } from "./regression";
@@ -734,5 +735,119 @@ describe("Steps 11–14 industry trends tab & quick preset strip", () => {
     await waitFor(() => expect(details.open).toBe(true));
     await waitFor(() => expect(runSpy).toHaveBeenCalledTimes(1));
     expect(runSpy.mock.calls[0][3]).toEqual(workbenchOptions.presets[0].spec);
+  });
+
+  test("QuickPresetStrip clears presetTrigger so closing/reopening <details> never re-fires or overwrites custom_draft, and resets yKey to stepBaseline", async () => {
+    mockApis();
+    const noRateSpec = workbenchOptions.presets[0].spec;
+    const dwaDefault = { ...DVA(), design: { ...DVA().design, spec: workbenchOptions.default_spec }, benchmark };
+    const noRateResult = { ...FVA(), design: { ...FVA().design, spec: noRateSpec }, benchmark };
+    const runSpy = spyOn(api, "runRegression").mockImplementation(async (_outcome, _signal, baseline, spec) => {
+      if (baseline === "DVAex_share" && !spec) return dwaDefault as never;
+      return noRateResult as never;
+    });
+
+    function StatefulLab() {
+      const [data, setData] = useState<Record<string, unknown>>({
+        run: FVA(),
+        custom_draft: { baseline: "DVAex_share" },
+      });
+      return (
+        <RegressionRunLab
+          step={step}
+          meta={meta}
+          state={{
+            ...state,
+            data: data as never,
+            save: (patch) => setData((cur) => ({ ...cur, ...(patch as Record<string, unknown>) })),
+            saveView: (patch) => setData((cur) => ({ ...cur, ...(patch as Record<string, unknown>) })),
+          }}
+        />
+      );
+    }
+
+    render(<StatefulLab />);
+    const strip = await screen.findByRole("region", { name: "快捷模型对比实验" });
+    const chip = strip.querySelector("button")!;
+    fireEvent.click(chip);
+
+    const details = document.querySelector<HTMLDetailsElement>("details#regression-model")!;
+    await waitFor(() => expect(details.open).toBe(true));
+    await waitFor(() => expect(runSpy).toHaveBeenCalledTimes(1));
+    expect(runSpy).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", noRateSpec);
+    expect((screen.getByRole("combobox", { name: "因变量" }) as HTMLSelectElement).value).toBe("FVA_share");
+
+    // Edit custom form (adds L2.X), close <details>, and reopen <details>: must NOT re-fire /api/regression/run or overwrite custom_draft!
+    const customDetails = details.querySelector<HTMLDetailsElement>(".reg-custom-form-details")!;
+    customDetails.open = true;
+    fireEvent(customDetails, new Event("toggle"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^L2\.X/ }));
+    expect(runSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      details.open = false;
+      fireEvent(details, new Event("toggle"));
+    });
+    expect(details.open).toBe(false);
+
+    await act(async () => {
+      details.open = true;
+      fireEvent(details, new Event("toggle"));
+    });
+    await screen.findByRole("group", { name: "预设实验" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("checkbox", { name: /^L2\.X/ }) as HTMLInputElement).checked).toBe(true);
+
+    // While workbench is open, switch Y to DVAex_share, then click quick preset chip under default-Y card -> resets yKey back to FVA_share!
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: "因变量" }), { target: { value: "DVAex_share" } });
+    });
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "因变量" }) as HTMLSelectElement).value).toBe("DVAex_share"));
+    const callsBeforeSecondChip = runSpy.mock.calls.length;
+    fireEvent.click(chip);
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "因变量" }) as HTMLSelectElement).value).toBe("FVA_share"));
+    await waitFor(() => expect(runSpy.mock.calls.length).toBe(callsBeforeSecondChip + 1));
+    expect(runSpy).toHaveBeenLastCalledWith("trade", expect.anything(), "FVA_share", noRateSpec);
+  });
+
+  test("Section 1 data tabs implement full WAI-ARIA tablist/tab/tabpanel and keyboard navigation", async () => {
+    mockApis();
+    spyOn(api, "teachingIndustries").mockResolvedValue(teachingIndustriesFixture);
+    render(<RegressionRunLab step={step} meta={meta} state={state} />);
+
+    const tablist = await screen.findByRole("tablist", { name: "加税前后数据视角" });
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0].tabIndex).toBe(0);
+    expect(tabs[1].getAttribute("aria-selected")).toBe("false");
+    expect(tabs[1].tabIndex).toBe(-1);
+
+    const panel0 = screen.getByRole("tabpanel");
+    expect(tabs[0].getAttribute("aria-controls")).toBe(panel0.id);
+    expect(panel0.getAttribute("aria-labelledby")).toBe(tabs[0].id);
+
+    tabs[0].focus();
+    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+    expect(tabs[1].tabIndex).toBe(0);
+    expect(tabs[0].tabIndex).toBe(-1);
+    const panel1 = screen.getByRole("tabpanel");
+    expect(tabs[1].getAttribute("aria-controls")).toBe(panel1.id);
+    expect(panel1.getAttribute("aria-labelledby")).toBe(tabs[1].id);
+
+    fireEvent.keyDown(tabs[1], { key: "Home" });
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(tabs[0], { key: "End" });
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(tabs[1], { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   });
 });

@@ -104,5 +104,16 @@ describe("Step 10 exposure-only tariff slider", () => {
     fireEvent.click(untaxedReset);
     expect(slider.value).toBe("0");
     expect(untaxedReset.disabled).toBe(true);
+
+    // When taxedKnown is false (overview pending/failed and row τ = 0), suppresses untaxed claim note.
+    rerender(<TariffExposureSlider country="AUS" industry="C29" w={0.2} taxed={false} taxedKnown={false} />);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(document.body.textContent).not.toContain("在课程默认情景中未被加税");
+  });
+
+  test("hides .tariff-exposure-slider in @media print", async () => {
+    const css = await Bun.file(new URL("./tariff-exposure-slider.css", import.meta.url)).text();
+    const printBlock = css.slice(css.indexOf("@media print"));
+    expect(printBlock).toMatch(/\.tariff-exposure-slider\s*\{\s*display:\s*none\s*!important/);
   });
 });

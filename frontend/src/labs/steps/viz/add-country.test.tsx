@@ -1,6 +1,8 @@
-import { expect, mock, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, mock, test } from "bun:test";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AddCountryControl } from "./add-country";
+
+afterEach(cleanup);
 
 test("stepping through the list does not add countries; 添加 adds the staged one", () => {
   const add = mock((_country: string) => {});
