@@ -104,7 +104,7 @@ def create_class_group(term_id: int, name: str, teacher_username: str) -> dict[s
     with database.conn() as c:
         if not _teacher_exists(c, teacher_username):
             raise PermissionError("教师账号无效")
-        term = c.execute("SELECT is_active FROM academic_terms WHERE id=%s", (term_id,)).fetchone()
+        term = c.execute("SELECT is_active FROM academic_terms WHERE id=%s FOR SHARE", (term_id,)).fetchone()
         if term is None:
             return None
         if not term["is_active"]:
@@ -148,26 +148,28 @@ def set_student_enrollment(
         student = c.execute("SELECT 1 FROM accounts WHERE id=%s AND role='student'", (account_id,)).fetchone()
         if student is None:
             return None
-        term = c.execute("SELECT is_active FROM academic_terms WHERE id=%s", (term_id,)).fetchone()
+        term = c.execute("SELECT is_active FROM academic_terms WHERE id=%s FOR SHARE", (term_id,)).fetchone()
         if term is None:
             raise LookupError("学期不存在")
         if class_id is None:
             c.execute("DELETE FROM class_enrollments WHERE term_id=%s AND account_id=%s", (term_id, account_id))
         else:
             class_group = c.execute(
-                "SELECT is_active FROM class_groups WHERE id=%s AND term_id=%s",
+                "SELECT cg.is_active,t.is_active AS term_is_active "
+                "FROM class_groups cg JOIN academic_terms t ON t.id=cg.term_id "
+                "WHERE cg.id=%s AND cg.term_id=%s FOR SHARE OF cg,t",
                 (class_id, term_id),
             ).fetchone()
             if class_group is None:
                 raise ValueError("班级不属于所选学期")
             current = c.execute(
-                "SELECT class_id FROM class_enrollments WHERE term_id=%s AND account_id=%s",
+                "SELECT class_id FROM class_enrollments WHERE term_id=%s AND account_id=%s FOR UPDATE",
                 (term_id, account_id),
             ).fetchone()
-            if (not term["is_active"] or not class_group["is_active"]) and (
+            if (not class_group["term_is_active"] or not class_group["is_active"]) and (
                 current is None or current["class_id"] != class_id
             ):
-                raise ValueError("这个学期或班级已归档，请先在“学期与班级”里恢复")
+                raise ArchivedAcademicGroup("这个学期或班级已归档，请先在“学期与班级”里恢复")
             c.execute(
                 "INSERT INTO class_enrollments(term_id,class_id,account_id) VALUES (%s,%s,%s) "
                 "ON CONFLICT (term_id,account_id) DO UPDATE SET class_id=EXCLUDED.class_id,created_at=now()",
@@ -223,6 +225,11 @@ def set_students_enrollment_batch(
         if len(found) != len(ordered_ids):
             raise LookupError("部分学生账号不存在，本次没有修改任何分班")
         if class_id is None:
+            c.execute(
+                "SELECT account_id FROM class_enrollments WHERE term_id=%s AND account_id=ANY(%s)"
+                " ORDER BY account_id FOR UPDATE",
+                (term_id, ordered_ids),
+            ).fetchall()
             changed = c.execute(
                 "DELETE FROM class_enrollments WHERE term_id=%s AND account_id=ANY(%s) RETURNING account_id",
                 (term_id, ordered_ids),
@@ -311,7 +318,7 @@ def create_student(
         if class_id is not None:
             class_group = c.execute(
                 "SELECT cg.term_id,cg.is_active,t.is_active AS term_is_active "
-                "FROM class_groups cg JOIN academic_terms t ON t.id=cg.term_id WHERE cg.id=%s",
+                "FROM class_groups cg JOIN academic_terms t ON t.id=cg.term_id WHERE cg.id=%s FOR SHARE OF cg,t",
                 (class_id,),
             ).fetchone()
             if class_group is None:
@@ -493,6 +500,7 @@ def _learning_status_in_conn(c: psycopg.Connection[dict[str, Any]], account_id: 
 def list_students(teacher_username: str | None = None) -> list[dict[str, Any]]:
     release_id = database.current_release_id()
     with database.conn() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         if teacher_username and not _teacher_exists(c, teacher_username):
             return []
         quiz_bank = quiz_config.load_bank(c)
@@ -512,28 +520,28 @@ def list_students(teacher_username: str | None = None) -> list[dict[str, Any]]:
             " WHERE a.role='student' ORDER BY a.student_no,a.username",
             (release_id, release_id),
         ).fetchall()
-        for row in rows:
-            row["demo_seed"] = config.DEMO_MODE and demo_accounts.is_demo_student_username(row["username"])
-            session_payload = row.pop("learning_session")
-            session_updated_at = row.pop("session_updated_at")
-            report_state = row.pop("learning_report_state")
-            report_fp = row.pop("report_inputs_fingerprint")
-            report = {
-                "state": report_state,
-                "score": row.pop("report_score"),
-                "provenance": {"report_inputs_fingerprint": report_fp} if report_fp is not None else {},
-                "generated_at": row.pop("report_generated_at"),
-                "submitted_at": row.pop("report_submitted_at"),
-                "graded_at": row.pop("report_graded_at"),
-                "updated_at": row.pop("report_updated_at"),
-            }
-            session = {"session": session_payload, "updated_at": session_updated_at}
-            row.update(
-                _learning_status(
-                    session if session_payload is not None else None, report if report_state else None, quiz_bank
-                )
+    for row in rows:
+        row["demo_seed"] = config.DEMO_MODE and demo_accounts.is_demo_student_username(row["username"])
+        session_payload = row.pop("learning_session")
+        session_updated_at = row.pop("session_updated_at")
+        report_state = row.pop("learning_report_state")
+        report_fp = row.pop("report_inputs_fingerprint")
+        report = {
+            "state": report_state,
+            "score": row.pop("report_score"),
+            "provenance": {"report_inputs_fingerprint": report_fp} if report_fp is not None else {},
+            "generated_at": row.pop("report_generated_at"),
+            "submitted_at": row.pop("report_submitted_at"),
+            "graded_at": row.pop("report_graded_at"),
+            "updated_at": row.pop("report_updated_at"),
+        }
+        session = {"session": session_payload, "updated_at": session_updated_at}
+        row.update(
+            _learning_status(
+                session if session_payload is not None else None, report if report_state else None, quiz_bank
             )
-        return rows
+        )
+    return rows
 
 
 STUDENT_STATUS_FILTERS = frozenset({"all", "not_started", "in_progress", "draft", "pending", "graded", "outdated"})
@@ -684,7 +692,8 @@ def export_students_csv(
     release_id = database.current_release_id()
     today = datetime.now().strftime("%Y%m%d")
     scope_parts: list[str] = []
-    filtered_rows: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+    quiz_bank: dict[str, Any] | None = None
     with database.conn() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         if _teacher_exists(c, teacher_username):
@@ -721,44 +730,45 @@ def export_students_csv(
                 " WHERE a.role='student' ORDER BY a.student_no,a.username",
                 (release_id, release_id),
             ).fetchall()
-            for row in rows:
-                session_payload = row.pop("learning_session")
-                session_updated_at = row.pop("session_updated_at")
-                report_state = row.pop("learning_report_state")
-                report_fp = row.pop("report_inputs_fingerprint")
-                report_feedback = row.pop("report_feedback") or ""
-                report_graded_by = row.pop("report_graded_by")
-                grader_display_name = row.pop("grader_display_name")
-                report = {
-                    "state": report_state,
-                    "score": row.pop("report_score"),
-                    "provenance": {"report_inputs_fingerprint": report_fp} if report_fp is not None else {},
-                    "generated_at": row.pop("report_generated_at"),
-                    "submitted_at": row.pop("report_submitted_at"),
-                    "graded_at": row.pop("report_graded_at"),
-                    "updated_at": row.pop("report_updated_at"),
-                }
-                session = {"session": session_payload, "updated_at": session_updated_at}
-                row.update(
-                    _learning_status(
-                        session if session_payload is not None else None,
-                        report if report_state else None,
-                        quiz_bank,
-                    )
+
+    filtered_rows: list[dict[str, Any]] = []
+    if quiz_bank is not None:
+        for row in rows:
+            session_payload = row.pop("learning_session")
+            session_updated_at = row.pop("session_updated_at")
+            report_state = row.pop("learning_report_state")
+            report_fp = row.pop("report_inputs_fingerprint")
+            report_feedback = row.pop("report_feedback") or ""
+            report_graded_by = row.pop("report_graded_by")
+            grader_display_name = row.pop("grader_display_name")
+            report = {
+                "state": report_state,
+                "score": row.pop("report_score"),
+                "provenance": {"report_inputs_fingerprint": report_fp} if report_fp is not None else {},
+                "generated_at": row.pop("report_generated_at"),
+                "submitted_at": row.pop("report_submitted_at"),
+                "graded_at": row.pop("report_graded_at"),
+                "updated_at": row.pop("report_updated_at"),
+            }
+            session = {"session": session_payload, "updated_at": session_updated_at}
+            row.update(
+                _learning_status(
+                    session if session_payload is not None else None,
+                    report if report_state else None,
+                    quiz_bank,
                 )
-                row["feedback"] = report_feedback if report_state in ("pending", "graded") else ""
-                row["grader_label"] = (
-                    (grader_display_name or report_graded_by or "") if report_state == "graded" else ""
-                )
-                if matches_student_filters(
-                    row,
-                    term_id=term_id,
-                    class_id=class_id,
-                    q=q,
-                    status=status,
-                    step_missing=step_missing,
-                ):
-                    filtered_rows.append(row)
+            )
+            row["feedback"] = report_feedback if report_state in ("pending", "graded") else ""
+            row["grader_label"] = (grader_display_name or report_graded_by or "") if report_state == "graded" else ""
+            if matches_student_filters(
+                row,
+                term_id=term_id,
+                class_id=class_id,
+                q=q,
+                status=status,
+                step_missing=step_missing,
+            ):
+                filtered_rows.append(row)
 
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")

@@ -492,10 +492,10 @@ def _observed_chart(data: dict[str, Any], step: int, observations: list[dict[str
         for industry, year, metric in identities
         for country in countries
         for item in observations
-        if item["country"] == country
+        if str(item["country"]) == country
         and str(item.get("industry") or "") == industry
-        and item["year"] == year
-        and item["metric"] == metric
+        and int(item["year"]) == year
+        and str(item["metric"]) == metric
     ]
     selected_years = sorted({int(item["year"]) for item in selected})
     selected_industries = sorted({str(item.get("industry") or "") for item in selected} - {""})
@@ -679,15 +679,18 @@ def _observed_evidence_section(session: dict[str, Any], materials: list[dict[str
             if chart["type"] == "line":
                 changes = []
                 for series in chart["series"]:
+                    if not series.get("points"):
+                        continue
                     first, last = series["points"][0], series["points"][-1]
                     changes.append(
                         f"{series['label']}{'' if str(series['label']).endswith('）') else ' '}从 {first['label']} 年 {_card_reading(first['value'], unit)} 变为 "
                         f"{last['label']} 年 {_card_reading(last['value'], unit)}（{_change(first['value'], last['value'], unit)}）"
                     )
-                ranks = _rank_reading(context, countries_saved) if context else ""
-                lines.append(
-                    f"- 自动读图：{'；'.join(changes)}。{ranks + '。' if ranks else ''}变化按未取整的原值计算，可能与两端读数之差相差末位 1。这是描述性变化，不自动构成政策效应。"
-                )
+                if changes:
+                    ranks = _rank_reading(context, countries_saved) if context else ""
+                    lines.append(
+                        f"- 自动读图：{'；'.join(changes)}。{ranks + '。' if ranks else ''}变化按未取整的原值计算，可能与两端读数之差相差末位 1。这是描述性变化，不自动构成政策效应。"
+                    )
             elif context:
                 year = next(iter(context["references"]))
                 median = context["references"][year]["median"] * (100 if unit == "%" else 1)
@@ -704,34 +707,37 @@ def _observed_evidence_section(session: dict[str, Any], materials: list[dict[str
             else:
                 # Extremes are read among the saved countries; global-median bars are reference only.
                 saved_items = [item for item in chart["items"] if not _is_reference_item(item)]
-                largest = max(saved_items, key=lambda item: item["value"])
-                smallest = min(saved_items, key=lambda item: item["value"])
-                largest_labels = "、".join(
-                    _item_label(item) for item in saved_items if item["value"] == largest["value"]
-                )
-                smallest_labels = "、".join(
-                    _item_label(item) for item in saved_items if item["value"] == smallest["value"]
-                )
-                scope = (
-                    "保存的构成项中" if observations[0]["source"] == "explicit-indicator-composition" else "保存范围内"
-                )
-                references = [item for item in chart["items"] if _is_reference_item(item)]
-                median_reading = (
-                    f"；{references[0].get('group') or references[0]['label']}为 {read(references[0]['value'], unit)}"
-                    if len(references) == 1
-                    else ""
-                )
-                # Each part's median is taken across economies on its own, so the medians need not add up to 100%.
-                medians_note = (
-                    "各项的全球中位数分别计算，相加不一定等于 100%。"
-                    if observations[0]["source"] == "explicit-indicator-composition" and len(references) > 1
-                    else ""
-                )
-                lines.append(
-                    f"- 自动读图：{scope}最高为 {largest_labels}（{read(largest['value'], unit)}），"
-                    f"最低为 {smallest_labels}（{read(smallest['value'], unit)}）{median_reading}。"
-                    f"{medians_note}这是描述性比较。"
-                )
+                if saved_items:
+                    largest = max(saved_items, key=lambda item: item["value"])
+                    smallest = min(saved_items, key=lambda item: item["value"])
+                    largest_labels = "、".join(
+                        _item_label(item) for item in saved_items if item["value"] == largest["value"]
+                    )
+                    smallest_labels = "、".join(
+                        _item_label(item) for item in saved_items if item["value"] == smallest["value"]
+                    )
+                    scope = (
+                        "保存的构成项中"
+                        if observations[0]["source"] == "explicit-indicator-composition"
+                        else "保存范围内"
+                    )
+                    references = [item for item in chart["items"] if _is_reference_item(item)]
+                    median_reading = (
+                        f"；{references[0].get('group') or references[0]['label']}为 {read(references[0]['value'], unit)}"
+                        if len(references) == 1
+                        else ""
+                    )
+                    # Each part's median is taken across economies on its own, so the medians need not add up to 100%.
+                    medians_note = (
+                        "各项的全球中位数分别计算，相加不一定等于 100%。"
+                        if observations[0]["source"] == "explicit-indicator-composition" and len(references) > 1
+                        else ""
+                    )
+                    lines.append(
+                        f"- 自动读图：{scope}最高为 {largest_labels}（{read(largest['value'], unit)}），"
+                        f"最低为 {smallest_labels}（{read(smallest['value'], unit)}）{median_reading}。"
+                        f"{medians_note}这是描述性比较。"
+                    )
             lines.append("")
     return lines
 

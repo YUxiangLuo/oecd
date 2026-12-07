@@ -6,9 +6,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, cast
 
 from gvcsim.indicator_schema import INDICATOR_SCHEMA
+from gvcsim.numeric import finite_number
 from gvcsim.regression.teaching import MARKET, X_LAG_COLUMNS
 from gvcsim.regression.validity import CLUSTER_INTERVAL_NOTE
 from gvcsim.report_common import (
+    _EXACT,
     _KIND_DIMENSIONS,
     _SHOCK_SOURCE_STATUS_LABELS,
     _STATUS_LABELS,
@@ -90,7 +92,7 @@ def _points(share: float) -> str:
 
 def _fixed(value: float, digits: int) -> str:
     """JavaScript ``toFixed``: the exact value rounded half up at ``digits`` decimals, never "-0"."""
-    text = str(Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+    text = str(Decimal(value).quantize(Decimal(1).scaleb(-digits), context=_EXACT, rounding=ROUND_HALF_UP))
     return text[1:] if text.startswith("-") and not any(char in "123456789" for char in text) else text
 
 
@@ -117,8 +119,8 @@ def worked_numbers(w: float, tau: float, x: float) -> tuple[str, str]:
         for w_extra in range(extra + 1):
             w_decimals, x_decimals = w_base + w_extra, x_base + extra - w_extra
             w_text, x_text = w_at(w_decimals), _fixed(x * 100, x_decimals)
-            product = (Decimal(w_text) * tau_shown / 100).quantize(
-                Decimal(1).scaleb(-x_decimals), rounding=ROUND_HALF_UP
+            product = _EXACT.divide(_EXACT.multiply(Decimal(w_text), tau_shown), 100).quantize(
+                Decimal(1).scaleb(-x_decimals), context=_EXACT, rounding=ROUND_HALF_UP
             )
             if product == Decimal(x_text):
                 return w_text, x_text
@@ -444,7 +446,10 @@ def _experiment_sections(session: dict[str, Any], scenario: dict[str, Any] | Non
             )
         )
         teaching_observation = shock.get("teaching_observation")
-        if isinstance(teaching_observation, dict):
+        if isinstance(teaching_observation, dict) and all(
+            finite_number(teaching_observation.get(key))
+            for key in ("teaching_export_share_w", "teaching_tariff_rate_tau", "teaching_tariff_exposure")
+        ):
             worked = worked_numbers(
                 float(teaching_observation["teaching_export_share_w"]),
                 float(teaching_observation["teaching_tariff_rate_tau"]),
@@ -598,7 +603,7 @@ def _example_size(kind: str, change: float) -> str:
         return with_count_unit(f"不到 {10**-digits:.{digits}f}", kind)
     # Thousands separators, as the page writes them ("约为 -1,382 个模拟分数单位"). Half up on the decimal
     # product, as by hand: 0.018 × 23.25 = 0.4185 reads 0.419 (float formatting alone gives 0.418).
-    rounded = Decimal(repr(size)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+    rounded = Decimal(repr(size)).quantize(Decimal(1).scaleb(-digits), context=_EXACT, rounding=ROUND_HALF_UP)
     return with_count_unit(f"{rounded:,.{digits}f}", kind)
 
 

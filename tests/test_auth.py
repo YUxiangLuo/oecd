@@ -375,3 +375,79 @@ def test_student_on_the_teachers_password_is_reminded_until_they_change_it(teach
     # Demo students share a password on purpose: no reminder.
     demo = client.post("/api/auth/login", json={"username": "student", "password": "gvclab2026"}).json()
     assert demo["user"]["initial_password"] is False
+
+
+def test_password_change_precomputes_hash_outside_conn_and_guards_concurrent_reset(teaching_db, monkeypatch):
+    from contextlib import contextmanager
+
+    monkeypatch.setattr("gvcsim.config.DEMO_MODE", False)
+    student = teaching_db.create_student("pw_race_s1", "并发改密", "initial-race-pass", teacher_username="teacher")
+
+    events: list[str] = []
+    executed_sql: list[str] = []
+    original_hash = teaching_db.hash_password
+    original_conn = teaching_db.conn
+    in_conn = False
+
+    def tracking_hash(password: str, salt_hex: str) -> str:
+        events.append("hash_in_conn" if in_conn else "hash_outside_conn")
+        return original_hash(password, salt_hex)
+
+    class RecordingConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def execute(self, query, *args, **kwargs):
+            executed_sql.append(str(query))
+            return self._inner.execute(query, *args, **kwargs)
+
+    @contextmanager
+    def tracking_conn():
+        nonlocal in_conn
+        in_conn = True
+        try:
+            with original_conn() as inner:
+                yield RecordingConn(inner)
+        finally:
+            in_conn = False
+
+    monkeypatch.setattr(teaching_db, "hash_password", tracking_hash)
+    monkeypatch.setattr(teaching_db, "conn", tracking_conn)
+
+    assert teaching_db.change_own_password("pw_race_s1", "initial-race-pass", "student-chosen-pass-1") is True
+    assert events == ["hash_outside_conn", "hash_in_conn"]
+    assert any("FOR UPDATE" in q and "auth_version" in q for q in executed_sql)
+    assert any("UPDATE accounts" in q and "AND auth_version=%s" in q for q in executed_sql)
+
+    # Simulate a concurrent teacher reset landing right before the student's transaction acquires FOR UPDATE
+    # (and also simulate auth_version mismatch on UPDATE).
+    monkeypatch.setattr(teaching_db, "hash_password", original_hash)
+    monkeypatch.setattr(teaching_db, "conn", original_conn)
+    teaching_db.update_student(student["id"], {"password": "teacher-reset-pass-2"}, teacher_username="teacher")
+    assert teaching_db.change_own_password("pw_race_s1", "student-chosen-pass-1", "student-chosen-pass-3") is False
+    assert auth.authenticate("pw_race_s1", "teacher-reset-pass-2") is not None
+
+    # Also verify explicit auth_version guard on UPDATE when auth_version advances mid-check.
+    @contextmanager
+    def stale_version_conn():
+        with original_conn() as inner:
+
+            class StaleVersionConn:
+                def execute(self, query, params=None, **kwargs):
+                    result = inner.execute(query, params, **kwargs)
+                    if "SELECT id,pw_salt,pw_hash,auth_version" in str(query):
+                        row = result.fetchone()
+
+                        class FakeResult:
+                            def fetchone(self_inner):
+                                return {**row, "auth_version": row["auth_version"] - 1} if row else None
+
+                        return FakeResult()
+                    return result
+
+            yield StaleVersionConn()
+
+    monkeypatch.setattr(teaching_db, "conn", stale_version_conn)
+    assert teaching_db.change_own_password("pw_race_s1", "teacher-reset-pass-2", "student-chosen-pass-4") is False
+    monkeypatch.setattr(teaching_db, "conn", original_conn)
+    assert auth.authenticate("pw_race_s1", "teacher-reset-pass-2") is not None

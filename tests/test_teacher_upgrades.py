@@ -84,8 +84,9 @@ def test_list_students_slims_provenance_and_keeps_three_queries(teaching_db, mon
     monkeypatch.setattr(db, "conn", recording_conn)
     rows = db.list_students("teacher")
     assert len(rows) == 1
-    assert len(executed_sql) == 3
-    roster_sql = executed_sql[2]
+    assert len(executed_sql) == 4
+    assert executed_sql[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    roster_sql = executed_sql[3]
     assert "provenance->>'report_inputs_fingerprint'" in roster_sql
     assert "r.provenance AS" not in roster_sql
     assert rows[0]["report_state"] == "pending"
@@ -706,3 +707,133 @@ def test_batch_enrollment_concurrent_with_class_archive_stays_consistent(teachin
     else:
         assert enrolled_counts == [0, 0]
     assert config.DEMO_MODE is True
+
+
+def test_single_student_enrollment_route_matches_batch_validation_and_archive_409(teaching_db):
+    teacher = _client("teacher")
+    term = db.create_term("单人分班学期", "teacher")
+    cls_a = db.create_class_group(term["id"], "单人一班", "teacher")
+    cls_b = db.create_class_group(term["id"], "单人二班", "teacher")
+    assert cls_a is not None and cls_b is not None
+    student = db.find_account("student")
+    assert student is not None
+    sid = student["id"]
+
+    bad_payloads = [
+        {"term_id": True, "class_id": cls_a["id"]},
+        {"term_id": False, "class_id": cls_a["id"]},
+        {"term_id": term["id"], "class_id": True},
+        {"term_id": term["id"], "class_id": False},
+        {"term_id": term["id"], "class_id": 0},
+        {"term_id": term["id"], "class_id": -1},
+        {"term_id": term["id"]},  # missing class_id
+        {"term_id": term["id"], "class_id": cls_a["id"], "extra": 1},
+    ]
+    for bad in bad_payloads:
+        assert teacher.post(f"/api/classroom/students/{sid}/enrollment", json=bad).status_code == 422, bad
+
+    ok = teacher.post(
+        f"/api/classroom/students/{sid}/enrollment", json={"term_id": term["id"], "class_id": cls_a["id"]}
+    )
+    assert ok.status_code == 200
+    assert ok.json()["enrollments"][0]["class_id"] == cls_a["id"]
+
+    # Archiving cls_b blocks moving into cls_b with 409, while keeping existing cls_a enrollment idempotent (200).
+    db.update_class_group(cls_b["id"], {"is_active": False}, "teacher")
+    archived_cls = teacher.post(
+        f"/api/classroom/students/{sid}/enrollment", json={"term_id": term["id"], "class_id": cls_b["id"]}
+    )
+    assert archived_cls.status_code == 409
+
+    db.update_term(term["id"], {"is_active": False}, "teacher")
+    same_cls = teacher.post(
+        f"/api/classroom/students/{sid}/enrollment", json={"term_id": term["id"], "class_id": cls_a["id"]}
+    )
+    assert same_cls.status_code == 200
+    cleared = teacher.post(f"/api/classroom/students/{sid}/enrollment", json={"term_id": term["id"], "class_id": None})
+    assert cleared.status_code == 200 and cleared.json()["enrollments"] == []
+    archived_term = teacher.post(
+        f"/api/classroom/students/{sid}/enrollment", json={"term_id": term["id"], "class_id": cls_a["id"]}
+    )
+    assert archived_term.status_code == 409
+
+
+def test_management_locking_and_learning_status_outside_db_conn(teaching_db, monkeypatch):
+    term = db.create_term("锁与连接池测试学期", "teacher")
+    student = db.find_account("student")
+    assert student is not None
+
+    original_conn = db.conn
+    in_conn = False
+    executed_sql: list[str] = []
+
+    class RecordingConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def execute(self, query, *args, **kwargs):
+            executed_sql.append(str(query))
+            return self._inner.execute(query, *args, **kwargs)
+
+    @contextmanager
+    def tracking_conn():
+        nonlocal in_conn
+        in_conn = True
+        try:
+            with original_conn() as inner:
+                yield RecordingConn(inner)
+        finally:
+            in_conn = False
+
+    monkeypatch.setattr(db, "conn", tracking_conn)
+    cls = db.create_class_group(term["id"], "锁测试班", "teacher")
+    assert cls is not None
+    assert any("FROM academic_terms WHERE id=%s FOR SHARE" in q for q in executed_sql)
+
+    executed_sql.clear()
+    db.set_student_enrollment(student["id"], term["id"], cls["id"], "teacher")
+    assert any("FROM academic_terms WHERE id=%s FOR SHARE" in q for q in executed_sql)
+    assert any("FOR SHARE OF cg,t" in q for q in executed_sql)
+
+    executed_sql.clear()
+    s2 = db.create_student("lock_s2", "锁测试二", "password-123456", "L02", "teacher", cls["id"])
+    assert any("FOR SHARE OF cg,t" in q for q in executed_sql)
+
+    executed_sql.clear()
+    db.set_students_enrollment_batch([s2["id"], student["id"]], term["id"], None, "teacher")
+    prelock_idx = next(
+        i for i, q in enumerate(executed_sql) if "FROM class_enrollments" in q and "ORDER BY account_id FOR UPDATE" in q
+    )
+    delete_idx = next(i for i, q in enumerate(executed_sql) if q.startswith("DELETE FROM class_enrollments"))
+    assert prelock_idx < delete_idx
+
+    # Verify _learning_status runs outside `with database.conn() as c:` in both list_students and export_students_csv.
+    original_learning_status = management._learning_status
+    in_conn_during_learning_status: list[bool] = []
+
+    def check_outside_conn(*args, **kwargs):
+        in_conn_during_learning_status.append(in_conn)
+        return original_learning_status(*args, **kwargs)
+
+    monkeypatch.setattr(management, "_learning_status", check_outside_conn)
+    assert len(db.list_students("teacher")) == 2
+    assert in_conn_during_learning_status == [False, False]
+
+    in_conn_during_learning_status.clear()
+    csv_bytes, _ = db.export_students_csv("teacher")
+    assert csv_bytes.startswith(b"\xef\xbb\xbf")
+    assert in_conn_during_learning_status == [False, False]
+
+    # Concurrent batch assign + batch clear in opposite input orders must never deadlock.
+    monkeypatch.setattr(db, "conn", original_conn)
+    monkeypatch.setattr(management, "_learning_status", original_learning_status)
+    ids = [student["id"], s2["id"]]
+
+    def worker(index: int) -> None:
+        for step in range(8):
+            target_cls = cls["id"] if (index + step) % 2 == 0 else None
+            batch_ids = ids if index % 2 == 0 else list(reversed(ids))
+            db.set_students_enrollment_batch(batch_ids, term["id"], target_cls, "teacher")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(worker, range(4)))

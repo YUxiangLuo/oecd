@@ -86,7 +86,7 @@ def reported_models(session: dict[str, Any]) -> list[dict[str, Any]]:
     models: list[dict[str, Any]] = []
     for step, outcome in sorted(_STEP_OUTCOMES.items()):
         data = session.get("steps", {}).get(str(step), {}).get("data", {})
-        reported = workbench.reported_experiment(data.get("experiment")) if isinstance(data, dict) else None
+        reported = workbench.reported_experiment(data.get("experiment"), outcome) if isinstance(data, dict) else None
         if reported is None:
             continue
         models.append(

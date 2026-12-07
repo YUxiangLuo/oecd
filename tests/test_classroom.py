@@ -281,7 +281,7 @@ def test_student_list_query_count_is_constant(teaching_db, monkeypatch):
     rows = db.list_students("teacher")
 
     assert len(rows) == 4
-    assert query_count == 3  # teacher authorization, one bank snapshot, and the entire roster
+    assert query_count == 4  # snapshot isolation, teacher authorization, one bank snapshot, and the entire roster
 
 
 def test_student_list_uses_verified_completion_and_report_state(teaching_db):

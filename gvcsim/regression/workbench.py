@@ -29,7 +29,7 @@ from gvcsim.regression.spec import (
     control_term_label,
     x_term_label,
 )
-from gvcsim.regression.teaching import OUTCOMES, VERSION, selectable_baselines
+from gvcsim.regression.teaching import OUTCOMES, VERSION, default_baseline, selectable_baselines
 
 # A snapshot holds one result table (about 2 KB); the bound keeps a tampered session from storing anything larger.
 MAX_SNAPSHOT_BYTES = 16_000
@@ -308,13 +308,14 @@ def experiment_problem(value: Any, outcome: str | None = None) -> str | None:
     return None
 
 
-def reported_experiment(value: Any) -> dict[str, Any] | None:
+def reported_experiment(value: Any, outcome: str | None = None) -> dict[str, Any] | None:
     """What a report prints and depends on of a step's experiment: its ``spec`` and, when it is not the step's
     default Y, its ``baseline``; None without a valid one. Changing the snapshot, or the half-filled form
     (``custom_draft``), changes nothing here."""
-    if experiment_problem(value) is not None or value is None:
+    if experiment_problem(value, outcome) is not None or value is None:
         return None
     reported: dict[str, Any] = {"spec": value["spec"]}
-    if value.get("baseline"):
-        reported["baseline"] = value["baseline"]
+    chosen_baseline = value.get("baseline")
+    if chosen_baseline and not (outcome is not None and chosen_baseline == default_baseline(outcome).key):
+        reported["baseline"] = chosen_baseline
     return reported

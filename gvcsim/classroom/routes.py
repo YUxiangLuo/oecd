@@ -706,7 +706,14 @@ class EnrollmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     term_id: int = Field(gt=0)
-    class_id: int | None
+    class_id: int | None = Field(..., gt=0)
+
+    @field_validator("term_id", "class_id", mode="before")
+    @classmethod
+    def reject_bool_id(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("编号须为正整数")
+        return value
 
 
 @router.post("/students/{account_id}/enrollment")
@@ -715,6 +722,8 @@ def update_student_enrollment(account_id: int, req: EnrollmentRequest, user: dic
         enrollments = db.set_student_enrollment(account_id, req.term_id, req.class_id, user["sub"])
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except management.ArchivedAcademicGroup as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     if enrollments is None:

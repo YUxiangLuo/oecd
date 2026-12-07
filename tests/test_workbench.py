@@ -578,3 +578,27 @@ def test_the_page_and_the_report_print_the_same_generated_data_note():
     source = (Path(__file__).resolve().parents[1] / "frontend/src/regression-lessons.ts").read_text(encoding="utf-8")
     page = re.search(r'export const GENERATED_DATA_NOTE = "(.*)";', source)
     assert page is not None and page.group(1) == GENERATED_DATA_NOTE
+
+
+def test_reported_experiment_validates_outcome_and_omits_explicit_default_baseline():
+    from gvcsim import report_workbench
+
+    exp_default = _experiment(baseline="FVA_share")
+    exp_alt = _experiment(baseline="DVAex_share")
+    exp_wrong_family = _experiment(baseline="PLv_GVC")
+
+    assert workbench.reported_experiment(exp_default, "trade") == {"spec": exp_default["spec"]}
+    assert workbench.reported_experiment(exp_alt, "trade") == {"spec": exp_alt["spec"], "baseline": "DVAex_share"}
+    assert workbench.reported_experiment(exp_wrong_family, "trade") is None
+    # Without outcome, valid string baseline stays preserved for standalone callers.
+    assert workbench.reported_experiment(exp_default) == {"spec": exp_default["spec"], "baseline": "FVA_share"}
+
+    session = empty_session()
+    session["steps"]["11"] = make_record({"experiment": exp_default})
+    session["steps"]["12"] = make_record({"experiment": _experiment(baseline="PLv_GVC")})  # wrong family for step 12
+    session["steps"]["13"] = make_record({"experiment": _experiment(baseline="GVCPs")})
+    models = report_workbench.reported_models(session)
+    assert [(m["step"], m["outcome"], m["baseline"]) for m in models] == [
+        (11, "trade", "FVA_share"),
+        (13, "length", "GVCPs"),
+    ]

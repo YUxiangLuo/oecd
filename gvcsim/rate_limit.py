@@ -95,7 +95,12 @@ class SlidingWindowRateLimiter:
                 events.popleft()
             pending = sum(amount for account, amount in self._pending.values() if account == key)
             if len(events) + pending + count > self.limit:
-                raise RateLimitExceeded(events[0] + self.window_seconds - now if events else self.window_seconds)
+                need = len(events) + pending + count - self.limit
+                raise RateLimitExceeded(
+                    events[min(len(events) - 1, need - 1)] + self.window_seconds - now
+                    if events
+                    else self.window_seconds
+                )
             token = object()
             self._pending[token] = (key, count)
             return token

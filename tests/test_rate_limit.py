@@ -274,3 +274,101 @@ def test_a_new_dataframe_for_the_same_release_reads_the_cached_runs(monkeypatch)
     assert computed == ["trade", "production", "trade"]
     assert not regression_service._run_cached(regression_service._run_key(production), "b" * 32)
     regression_service.clear_result_cache()
+
+
+def test_reserve_computes_multi_slot_retry_after_matching_check():
+    now = [100.0]
+    limiter = SlidingWindowRateLimiter(4, 60.0, clock=lambda: now[0])
+    limiter.check("student")
+    now[0] = 110.0
+    limiter.check("student")
+    now[0] = 120.0
+    limiter.check("student")
+
+    now[0] = 130.0
+    with pytest.raises(RateLimitExceeded) as reserve_exc:
+        limiter.reserve("student", 3)
+    with pytest.raises(RateLimitExceeded) as check_exc:
+        limiter.check("student", 3)
+    # 3 existing + 3 requested - 4 limit = 2 events must expire; events[1]=110 expires at 170 (40s wait, not 30s).
+    assert reserve_exc.value.retry_after_seconds == pytest.approx(40.0)
+    assert reserve_exc.value.retry_after_header == "40"
+    assert reserve_exc.value.retry_after_seconds == pytest.approx(check_exc.value.retry_after_seconds)
+
+    # Also verify pending + events combination and empty-events pending-only fallback.
+    now[0] = 200.0
+    limiter.clear()
+    limiter.check("student")
+    now[0] = 215.0
+    limiter.check("student")
+    now[0] = 220.0
+    token = limiter.reserve("student", 2)
+    with pytest.raises(RateLimitExceeded) as pending_exc:
+        limiter.reserve("student", 2)
+    # 2 events + 2 pending + 2 requested - 4 limit = 2 -> events[1]=215 + 60 - 220 = 55s.
+    assert pending_exc.value.retry_after_seconds == pytest.approx(55.0)
+    assert pending_exc.value.retry_after_header == "55"
+    limiter.finish(token, success=False)
+
+    limiter.clear()
+    full_token = limiter.reserve("student", 4)
+    with pytest.raises(RateLimitExceeded) as empty_events_exc:
+        limiter.reserve("student", 1)
+    assert empty_events_exc.value.retry_after_seconds == pytest.approx(60.0)
+    limiter.finish(full_token, success=False)
+
+
+def test_password_change_is_rate_limited_by_account_and_source_and_cleared(teaching_db, monkeypatch):
+    monkeypatch.setattr("gvcsim.config.DEMO_MODE", False)
+    monkeypatch.setattr(auth_routes, "_PASSWORD_ACCOUNT_LIMITER", SlidingWindowRateLimiter(2))
+    monkeypatch.setattr(auth_routes, "_PASSWORD_SOURCE_LIMITER", SlidingWindowRateLimiter(4))
+    teaching_db.create_student("pw_limit_s1", "限流一", "initial-pass-001", teacher_username="teacher")
+    teaching_db.create_student("pw_limit_s2", "限流二", "initial-pass-002", teacher_username="teacher")
+    client = TestClient(app)
+    s1_token = client.post("/api/auth/login", json={"username": "pw_limit_s1", "password": "initial-pass-001"}).json()[
+        "token"
+    ]
+    s2_token = client.post("/api/auth/login", json={"username": "pw_limit_s2", "password": "initial-pass-002"}).json()[
+        "token"
+    ]
+    s1_headers = {"Authorization": f"Bearer {s1_token}"}
+    s2_headers = {"Authorization": f"Bearer {s2_token}"}
+
+    for _ in range(2):
+        bad = client.post(
+            "/api/auth/password",
+            headers=s1_headers,
+            json={"current_password": "wrong-password", "new_password": "new-private-pass-123"},
+        )
+        assert bad.status_code == 400
+    limited_account = client.post(
+        "/api/auth/password",
+        headers=s1_headers,
+        json={"current_password": "initial-pass-001", "new_password": "new-private-pass-123"},
+    )
+    assert limited_account.status_code == 429
+    assert limited_account.headers["retry-after"] == "60"
+
+    # Another student on the same IP still has account budget until source budget (4) is reached.
+    ok_other = client.post(
+        "/api/auth/password",
+        headers=s2_headers,
+        json={"current_password": "wrong-password", "new_password": "new-private-pass-123"},
+    )
+    assert ok_other.status_code == 400
+    limited_source = client.post(
+        "/api/auth/password",
+        headers=s2_headers,
+        json={"current_password": "wrong-password", "new_password": "new-private-pass-123"},
+    )
+    assert limited_source.status_code == 429
+    assert limited_source.headers["retry-after"] == "60"
+
+    # Clearing rate limits resets both password limiters.
+    auth_routes.clear_rate_limits()
+    changed = client.post(
+        "/api/auth/password",
+        headers=s1_headers,
+        json={"current_password": "initial-pass-001", "new_password": "new-private-pass-123"},
+    )
+    assert changed.status_code == 200

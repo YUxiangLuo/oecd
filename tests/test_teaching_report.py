@@ -1098,7 +1098,10 @@ def test_composition_reading_says_the_part_medians_need_not_add_up_to_100(monkey
     assert "各项的全球中位数分别计算，相加不一定等于 100%。这是描述性比较。" in reading
 
 
-def test_composition_requires_all_trade_components_and_reports_each_reading():
+def test_composition_requires_all_trade_components_and_reports_each_reading(tmp_path, monkeypatch):
+    if not config.PROCESSED_DIR.exists():
+        _artifacts(tmp_path)
+        monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
     session = _complete()
     data = session["steps"]["6"]["data"]
     base = data["observations"]
@@ -3416,3 +3419,190 @@ def test_generated_report_uses_unified_system_report_title(tmp_path, monkeypatch
     markdown = build(_complete(), "同学").markdown
     assert markdown.startswith("# 基于全球生产网络的国际供应链冲击虚拟仿真实验报告\n")
     assert "# GVC 指标与关税实验报告" not in markdown
+
+
+def test_material_gate_and_report_generate_reject_non_string_identifiers_and_boolean_years(
+    teaching_db, tmp_path, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from gvcsim.api import app
+    from gvcsim.classroom import db
+
+    _artifacts(tmp_path)
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+
+    # Step 1: non-string row/column/table and boolean/string year.
+    for patch in (
+        {"row": 123},
+        {"column": "   "},
+        {"table": 456},
+        {"year": True},
+        {"year": "2020"},
+    ):
+        s = _complete()
+        s["steps"]["1"]["data"]["observation"].update(patch)
+        assert [b["step"] for b in check_material_gate(s)] == [1], patch
+
+    # Steps 2–5: non-string identifiers, non-empty invalid industry, or boolean year.
+    for patch, obs_patch in (
+        ({"compared": [123]}, {}),
+        ({"compared": ["   "]}, {}),
+        ({"metric": 123}, {"metric": 123}),
+        ({}, {"entity": 123}),
+        ({}, {"country": 123}),
+        ({}, {"unit": 123}),
+        ({}, {"release": "   "}),
+        ({}, {"scope": 123}),
+        ({}, {"industry": 123}),
+        ({}, {"year": True}),
+    ):
+        s = _complete()
+        s["steps"]["2"]["data"].update(patch)
+        s["steps"]["2"]["data"]["observations"][0].update(obs_patch)
+        assert [b["step"] for b in check_material_gate(s)] == [2], (patch, obs_patch)
+
+    # Steps 6–8: non-string identifiers (including metric=123), invalid industry, or boolean year.
+    for patch, obs_patch in (
+        ({"compared": [123, "USA"]}, {}),
+        ({"compared": ["CHN", "   "]}, {}),
+        ({}, {"metric": 123}),
+        ({}, {"entity": 123}),
+        ({}, {"country": 123}),
+        ({}, {"unit": "   "}),
+        ({}, {"release": 123}),
+        ({}, {"scope": 123}),
+        ({}, {"year": False}),
+        ({}, {"industry": 123}),
+        ({}, {"scope": "country-industry", "industry": 123}),
+        ({}, {"scope": "country-industry", "industry": "   "}),
+    ):
+        s = _complete()
+        s["steps"]["6"]["data"].update(patch)
+        for item in s["steps"]["6"]["data"]["observations"]:
+            item.update(obs_patch)
+        assert [b["step"] for b in check_material_gate(s)] == [6], (patch, obs_patch)
+
+    # Step 9: non-string identifiers or boolean year.
+    for patch, obs_patch in (
+        ({"compared": [123, "USA"]}, {}),
+        ({}, {"metric": 123}),
+        ({}, {"entity": "   "}),
+        ({}, {"country": 123}),
+        ({}, {"industry": 123}),
+        ({}, {"unit": 123}),
+        ({}, {"release": 123}),
+        ({}, {"year": True}),
+    ):
+        s = _complete()
+        s["steps"]["9"]["data"].update(patch)
+        for item in s["steps"]["9"]["data"]["observations"]:
+            item.update(obs_patch)
+        assert [b["step"] for b in check_material_gate(s)] == [9], (patch, obs_patch)
+
+    # End-to-end HTTP check: POST /api/classroom/report/generate with metric=123 returns 409, never 500.
+    bad_metric_session = _complete()
+    for item in bad_metric_session["steps"]["6"]["data"]["observations"]:
+        item["metric"] = 123
+    db.save_session("student", bad_metric_session)
+    client = TestClient(app)
+    token = client.post("/api/auth/login", json={"username": "student", "password": "gvclab2026"}).json()["token"]
+    resp = client.post(
+        "/api/classroom/report/generate",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"expected_report_updated_at": None},
+    )
+    assert resp.status_code == 409
+    assert [item["step"] for item in resp.json()["detail"]["blocked"]] == [6]
+
+    # Defensive guard in report_observed when a chart has only reference bars or empty line points.
+    defensive_materials = [
+        {
+            "step": 6,
+            "data": {"compared": ["CHN", "USA"]},
+            "observations": [{"source": "explicit-indicator-comparison", "metric": "FVA_share"}],
+            "charts": [
+                {
+                    "version": 1,
+                    "type": "bar",
+                    "title": "t",
+                    "y_label": "%",
+                    "_unit": "%",
+                    "items": [{"label": "全球中位数", "value": 10.0, "reference": True}],
+                },
+                {
+                    "version": 1,
+                    "type": "line",
+                    "title": "t2",
+                    "x_label": "年份",
+                    "y_label": "%",
+                    "_unit": "%",
+                    "series": [{"label": "CHN", "points": []}],
+                },
+            ],
+        }
+    ]
+    rendered = "\n".join(report_observed._observed_evidence_section(_complete(), defensive_materials))
+    assert "### 步骤 6" in rendered
+
+
+def test_step10_gate_bounds_w_and_tau_and_decimal_quantize_never_raises_invalid_operation(
+    teaching_db, tmp_path, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from gvcsim import report_render
+    from gvcsim.api import app
+    from gvcsim.classroom import db
+
+    _artifacts(tmp_path)
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+
+    for bad_obs in (
+        {"teaching_export_share_w": 1e15, "teaching_tariff_rate_tau": 1e15, "teaching_tariff_exposure": 1e30},
+        {"teaching_export_share_w": 1.01, "teaching_tariff_rate_tau": 0.1, "teaching_tariff_exposure": 0.101},
+        {"teaching_export_share_w": 0.2, "teaching_tariff_rate_tau": 10.01, "teaching_tariff_exposure": 2.002},
+        {"teaching_export_share_w": -0.01, "teaching_tariff_rate_tau": 0.1, "teaching_tariff_exposure": -0.001},
+        {"year": True},
+        {"industry": 123},
+    ):
+        s = _complete()
+        if bad_obs.get("year") is True:
+            s["steps"]["10"]["data"]["teaching_year"] = 1
+        s["steps"]["10"]["data"]["teaching_observation"].update(bad_obs)
+        assert [b["step"] for b in check_material_gate(s)] == [10], bad_obs
+
+    # Boundary values w in [0, 1] and tau in [0, 10] pass Step 10 gate.
+    for w, tau in ((0.0, 0.0), (1.0, 10.0)):
+        s = _complete()
+        s["steps"]["10"]["data"]["teaching_observation"].update(
+            teaching_export_share_w=w,
+            teaching_tariff_rate_tau=tau,
+            teaching_tariff_exposure=w * tau,
+        )
+        assert check_material_gate(s) == []
+
+    # End-to-end HTTP check: w=1e15, tau=1e15, x=1e30 returns 409, never 500.
+    huge_step10 = _complete()
+    huge_step10["steps"]["10"]["data"]["teaching_observation"].update(
+        teaching_export_share_w=1e15,
+        teaching_tariff_rate_tau=1e15,
+        teaching_tariff_exposure=1e30,
+    )
+    db.save_session("student", huge_step10)
+    client = TestClient(app)
+    token = client.post("/api/auth/login", json={"username": "student", "password": "gvclab2026"}).json()["token"]
+    resp = client.post(
+        "/api/classroom/report/generate",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"expected_report_updated_at": None},
+    )
+    assert resp.status_code == 409
+    assert [item["step"] for item in resp.json()["detail"]["blocked"]] == [10]
+
+    # Direct Decimal.quantize paths with _EXACT never raise InvalidOperation on extreme finite floats.
+    assert report_render._fixed(1e35, 2).endswith(".00")
+    w_text, x_text = report_render.worked_numbers(1e15, 1e15, 1e30)
+    assert w_text and x_text
+    assert "模拟分数单位" in report_render._example_size("network", 1e40)
+    assert "." in report_render._example_size("share", 1e35)

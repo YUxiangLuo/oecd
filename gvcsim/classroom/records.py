@@ -79,7 +79,7 @@ _VIEW_ONLY_KEYS = frozenset(
 
 
 # Only the regression steps have the workbench; the report reads saved models nowhere else.
-_WORKBENCH_STEPS = frozenset(str(item["n"]) for item in STEPS if item.get("regression_outcome"))
+_WORKBENCH_STEPS = {str(item["n"]): str(item["regression_outcome"]) for item in STEPS if item.get("regression_outcome")}
 
 
 def _report_data(step: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -88,7 +88,8 @@ def _report_data(step: str, data: dict[str, Any]) -> dict[str, Any]:
     from gvcsim.regression.workbench import reported_experiment
 
     projected = {k: v for k, v in data.items() if k not in _VIEW_ONLY_KEYS and k != "experiment"}
-    reported = reported_experiment(data.get("experiment")) if step in _WORKBENCH_STEPS else None
+    outcome = _WORKBENCH_STEPS.get(step)
+    reported = reported_experiment(data.get("experiment"), outcome) if outcome is not None else None
     if reported is not None:
         projected["experiment"] = reported
     return projected

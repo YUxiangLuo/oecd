@@ -1,8 +1,12 @@
 import copy
+import subprocess
+import sys
 
 import pytest
 
 from gvcsim.classroom import records
+from gvcsim.regression.spec import ModelSpec
+from gvcsim.regression.teaching import default_baseline
 
 
 def _session():
@@ -121,3 +125,50 @@ def test_records_saved_by_viewing_pages_are_not_student_work():
         worked = copy.deepcopy(viewed)
         worked["steps"].setdefault(step, {"data": {}})["data"].update(data)
         assert records.has_student_work(worked), (step, data)
+
+
+def test_records_and_management_import_cleanly_in_fresh_subprocess():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import gvcsim.classroom.records as r; import gvcsim.classroom.management as m; "
+            "from gvcsim.classroom import db; "
+            "assert db.ReportChanged is r.ReportChanged and db.list_students is m.list_students",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("step", "outcome", "other_baseline"),
+    [
+        ("11", "trade", "DVAex_share"),
+        ("12", "production", "3_VA_GVC_share"),
+        ("13", "length", "PLy_GVC"),
+        ("14", "network", "betweenesscentrality"),
+    ],
+)
+def test_explicit_default_baseline_matches_omitted_baseline_in_report_fingerprint(step, outcome, other_baseline):
+    spec = ModelSpec((0,), (), ("country_industry", "year")).canonical().to_dict()
+    base_exp = {"spec": spec, "saved_at": "2026-10-11T09:00:00Z", "snapshot": {"result": {"coefs": []}}}
+
+    omitted = _session()
+    omitted["steps"][step] = {"data": {"experiment": copy.deepcopy(base_exp)}}
+    explicit_default = _session()
+    explicit_default["steps"][step] = {
+        "data": {"experiment": {**copy.deepcopy(base_exp), "baseline": default_baseline(outcome).key}}
+    }
+    explicit_none = _session()
+    explicit_none["steps"][step] = {"data": {"experiment": {**copy.deepcopy(base_exp), "baseline": None}}}
+    non_default = _session()
+    non_default["steps"][step] = {"data": {"experiment": {**copy.deepcopy(base_exp), "baseline": other_baseline}}}
+
+    fp_omitted = records.report_fingerprint(omitted)
+    assert records.report_fingerprint(explicit_default) == fp_omitted
+    assert records.report_fingerprint(explicit_none) == fp_omitted
+    assert records.report_matches_session(explicit_default, _report_for(omitted))
+    assert records.report_fingerprint(non_default) != fp_omitted

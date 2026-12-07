@@ -16,11 +16,15 @@ from gvcsim.request_validation import TextRequest
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 _LOGIN_ACCOUNT_LIMITER = SlidingWindowRateLimiter(config.LOGIN_ATTEMPTS_PER_MINUTE)
 _LOGIN_SOURCE_LIMITER = SlidingWindowRateLimiter(config.LOGIN_SOURCE_ATTEMPTS_PER_MINUTE)
+_PASSWORD_ACCOUNT_LIMITER = SlidingWindowRateLimiter(config.LOGIN_ATTEMPTS_PER_MINUTE)
+_PASSWORD_SOURCE_LIMITER = SlidingWindowRateLimiter(config.LOGIN_SOURCE_ATTEMPTS_PER_MINUTE)
 
 
 def clear_rate_limits() -> None:
     _LOGIN_ACCOUNT_LIMITER.clear()
     _LOGIN_SOURCE_LIMITER.clear()
+    _PASSWORD_ACCOUNT_LIMITER.clear()
+    _PASSWORD_SOURCE_LIMITER.clear()
     _DEMO_SUGGESTION_LIMITER.clear()
 
 
@@ -169,9 +173,26 @@ def me(authorization: str | None = Header(default=None)):
     }
 
 
+def _limit_password_change(request: Request, user: dict[str, Any]) -> None:
+    source = request.client.host if request.client is not None else "unknown"
+    account_key = user["aid"] if user.get("aid") is not None else str(user["sub"]).strip().casefold()
+    try:
+        _PASSWORD_SOURCE_LIMITER.check(source)
+        _PASSWORD_ACCOUNT_LIMITER.check(account_key)
+    except RateLimitExceeded as error:
+        raise HTTPException(
+            status_code=429,
+            detail=f"尝试次数过多，请约 {error.retry_after_header} 秒后再试。",
+            headers={"Retry-After": error.retry_after_header},
+        ) from error
+
+
 @router.post("/password")
 def change_password(req: PasswordChangeRequest, request: Request):
-    user = getattr(request.state, "user", {})
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("sub"):
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录。")
+    _limit_password_change(request, user)
     try:
         changed = db.change_own_password(user["sub"], req.current_password, req.new_password)
     except ValueError as error:

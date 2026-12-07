@@ -9,7 +9,7 @@ import secrets
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from psycopg.rows import dict_row
@@ -361,20 +361,25 @@ def change_own_password(username: str, current_password: str, new_password: str)
     if config.DEMO_MODE and demo_accounts.is_demo_account_username(username):
         raise demo_accounts.DemoSeedPasswordProtected("演示账号不能修改密码")
     _validate_managed_password(new_password)
+    new_salt = secrets.token_hex(16)
+    new_password_hash = hash_password(new_password, new_salt)
     with conn() as c:
-        account = c.execute("SELECT id,pw_salt,pw_hash FROM accounts WHERE username=%s", (username,)).fetchone()
+        account = c.execute(
+            "SELECT id,pw_salt,pw_hash,auth_version FROM accounts WHERE username=%s FOR UPDATE",
+            (username,),
+        ).fetchone()
         if not account:
             return False
         if not hmac.compare_digest(account["pw_hash"], hash_password(current_password, account["pw_salt"])):
             return False
-        if hmac.compare_digest(account["pw_hash"], hash_password(new_password, account["pw_salt"])):
+        if hmac.compare_digest(current_password.encode(), new_password.encode()):
             raise ValueError("新密码不能与当前密码相同")
-        salt = secrets.token_hex(16)
-        c.execute(
-            "UPDATE accounts SET pw_salt=%s,pw_hash=%s,auth_version=auth_version+1 WHERE id=%s",
-            (salt, hash_password(new_password, salt), account["id"]),
-        )
-    return True
+        updated = c.execute(
+            "UPDATE accounts SET pw_salt=%s,pw_hash=%s,auth_version=auth_version+1"
+            " WHERE id=%s AND auth_version=%s RETURNING id",
+            (new_salt, new_password_hash, account["id"], account["auth_version"]),
+        ).fetchone()
+        return updated is not None
 
 
 def reset_learning_records() -> None:
@@ -387,31 +392,81 @@ def reset_learning_records() -> None:
 atexit.register(shutdown)
 
 
-from gvcsim.classroom.management import (  # noqa: E402
-    _STUDENT_COLS as _STUDENT_COLS,
-    _learning_status_in_conn as _learning_status_in_conn,
-    create_class_group as create_class_group,
-    create_student as create_student,
-    create_term as create_term,
-    export_students_csv as export_students_csv,
-    get_student_progress as get_student_progress,
-    list_academic_structure as list_academic_structure,
-    list_students as list_students,
-    set_student_enrollment as set_student_enrollment,
-    set_students_enrollment_batch as set_students_enrollment_batch,
-    update_class_group as update_class_group,
-    update_student as update_student,
-    update_term as update_term,
+if TYPE_CHECKING:
+    from gvcsim.classroom.management import (
+        _STUDENT_COLS as _STUDENT_COLS,
+        _learning_status_in_conn as _learning_status_in_conn,
+        create_class_group as create_class_group,
+        create_student as create_student,
+        create_term as create_term,
+        export_students_csv as export_students_csv,
+        get_student_progress as get_student_progress,
+        list_academic_structure as list_academic_structure,
+        list_students as list_students,
+        set_student_enrollment as set_student_enrollment,
+        set_students_enrollment_batch as set_students_enrollment_batch,
+        update_class_group as update_class_group,
+        update_student as update_student,
+        update_term as update_term,
+    )
+    from gvcsim.classroom.records import (
+        ReportChanged as ReportChanged,
+        get_report as get_report,
+        get_session as get_session,
+        grade_report as grade_report,
+        latest_report as latest_report,
+        list_reports as list_reports,
+        report_summary as report_summary,
+        save_generated_report as save_generated_report,
+        save_session as save_session,
+        submit_report as submit_report,
+    )
+
+_MANAGEMENT_EXPORTS = frozenset(
+    {
+        "_STUDENT_COLS",
+        "_learning_status_in_conn",
+        "create_class_group",
+        "create_student",
+        "create_term",
+        "export_students_csv",
+        "get_student_progress",
+        "list_academic_structure",
+        "list_students",
+        "set_student_enrollment",
+        "set_students_enrollment_batch",
+        "update_class_group",
+        "update_student",
+        "update_term",
+    }
 )
-from gvcsim.classroom.records import (  # noqa: E402
-    ReportChanged as ReportChanged,
-    get_report as get_report,
-    get_session as get_session,
-    grade_report as grade_report,
-    latest_report as latest_report,
-    list_reports as list_reports,
-    report_summary as report_summary,
-    save_generated_report as save_generated_report,
-    save_session as save_session,
-    submit_report as submit_report,
+_RECORDS_EXPORTS = frozenset(
+    {
+        "ReportChanged",
+        "get_report",
+        "get_session",
+        "grade_report",
+        "latest_report",
+        "list_reports",
+        "report_summary",
+        "save_generated_report",
+        "save_session",
+        "submit_report",
+    }
 )
+
+
+def __getattr__(name: str) -> Any:
+    if name in _MANAGEMENT_EXPORTS:
+        from gvcsim.classroom import management
+
+        return getattr(management, name)
+    if name in _RECORDS_EXPORTS:
+        from gvcsim.classroom import records
+
+        return getattr(records, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_MANAGEMENT_EXPORTS, *_RECORDS_EXPORTS})

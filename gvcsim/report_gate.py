@@ -41,25 +41,41 @@ def _merge_gate_blocks(blocked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(merged.values())
 
 
+def _nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _nonbool_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _compared_entities(data: dict[str, Any]) -> list[str] | None:
+    raw = data.get("compared")
+    if not isinstance(raw, list) or not all(_nonempty_str(item) for item in raw):
+        return None
+    return [cast(str, item) for item in raw]
+
+
 def _valid_indicator_observations(data: dict[str, Any]) -> list[dict[str, Any]]:
     """Return schema-complete, finite, explicitly saved step 6–8 readings."""
     result = []
+    str_fields = ("entity", "country", "metric", "unit", "release", "scope")
     for raw in _list_values(data.get("observations")):
         if not isinstance(raw, dict) or raw.get("source") not in _INDICATOR_SOURCES:
             continue
-        required = ("entity", "country", "year", "value", "metric", "unit", "release", "scope")
-        if any(raw.get(key) in (None, "") for key in required):
+        if not all(_nonempty_str(raw.get(key)) for key in str_fields):
             continue
-        if isinstance(raw.get("year"), bool) or not isinstance(raw.get("year"), int):
+        if not _nonbool_int(raw.get("year")):
             continue
         value = raw.get("value")
         if not finite_number(value):
             continue
         if raw.get("scope") not in {"country", "country-industry"}:
             continue
-        if raw.get("scope") == "country-industry" and raw.get("industry") in (None, ""):
+        industry = raw.get("industry")
+        if raw.get("scope") == "country-industry" and not _nonempty_str(industry):
             continue
-        if raw.get("scope") == "country" and raw.get("industry") not in (None, ""):
+        if raw.get("scope") == "country" and industry is not None and industry != "":
             continue
         result.append(raw)
     return result
@@ -75,8 +91,8 @@ def _valid_entities(compared: list[str]) -> bool:
 
 
 def _indicator_material_complete(data: dict[str, Any], step: int) -> bool:
-    compared = [str(item) for item in _list_values(data.get("compared")) if str(item).strip()]
-    if not _valid_entities(compared):
+    compared = _compared_entities(data)
+    if compared is None or not _valid_entities(compared):
         return False
     observations = _valid_indicator_observations(data)
     if not observations or {str(item["country"]) for item in observations} != set(compared):
@@ -139,38 +155,40 @@ AUTO_COMPARISON_SOURCE = "auto-indicator-comparison"
 
 def _table_comparison_complete(data: dict[str, Any]) -> bool:
     """Steps 2–5 require one finite, country-level reading of the selected country."""
-    compared = [str(item) for item in _list_values(data.get("compared")) if str(item).strip()]
+    compared = _compared_entities(data)
     observations = [item for item in _list_values(data.get("observations")) if isinstance(item, dict)]
     # ROW is the rest-of-world accounting remainder, not an economy.
-    if len(compared) != 1 or compared == ["ROW"] or len(observations) != 1:
+    if compared is None or len(compared) != 1 or compared == ["ROW"] or len(observations) != 1:
         return False
     item = observations[0]
-    required = ("entity", "country", "year", "value", "metric", "unit", "release", "scope", "source")
-    if any(item.get(key) in (None, "") for key in required):
+    str_fields = ("entity", "country", "metric", "unit", "release", "scope", "source")
+    if not all(_nonempty_str(item.get(key)) for key in str_fields):
+        return False
+    industry = item.get("industry")
+    if industry is not None and industry != "":
         return False
     return (
-        not isinstance(item.get("year"), bool)
-        and isinstance(item.get("year"), int)
+        _nonbool_int(item.get("year"))
         and finite_number(item.get("value"))
-        and str(item.get("entity")) == str(item.get("country")) == compared[0]
-        and item.get("scope") == "country"
-        and item.get("source") == AUTO_COMPARISON_SOURCE
-        and data.get("metric") == item["metric"]
+        and item["entity"] == item["country"] == compared[0]
+        and item["scope"] == "country"
+        and item["source"] == AUTO_COMPARISON_SOURCE
+        and _nonempty_str(data.get("metric"))
+        and data["metric"] == item["metric"]
     )
 
 
 def _network_material_complete(data: dict[str, Any]) -> bool:
-    compared = [str(item) for item in _list_values(data.get("compared")) if str(item).strip()]
+    compared = _compared_entities(data)
     observations = [item for item in _list_values(data.get("observations")) if isinstance(item, dict)]
     # Step 9 readings are always industry-level, where the same-industry reference exists for one economy too.
-    if not _valid_entities(compared) or not observations:
+    if compared is None or not _valid_entities(compared) or not observations:
         return False
-    required = ("entity", "country", "industry", "year", "value", "metric", "unit", "release", "scope", "source")
-    if any(any(item.get(key) in (None, "") for key in required) for item in observations):
+    str_fields = ("entity", "country", "industry", "metric", "unit", "release", "scope", "source")
+    if any(not all(_nonempty_str(item.get(key)) for key in str_fields) for item in observations):
         return False
     if any(
-        isinstance(item.get("year"), bool)
-        or not isinstance(item.get("year"), int)
+        not _nonbool_int(item.get("year"))
         or not finite_number(item.get("value"))
         or item.get("scope") != "country-industry"
         for item in observations
@@ -207,7 +225,8 @@ def check_material_gate(session: dict[str, Any]) -> list[dict[str, Any]]:
     observation = _step_data(session, 1).get("observation")
     has_observation = (
         isinstance(observation, dict)
-        and all(observation.get(key) not in (None, "") for key in ("row", "column", "value", "year", "table"))
+        and all(_nonempty_str(observation.get(key)) for key in ("row", "column", "table"))
+        and _nonbool_int(observation.get("year"))
         and finite_number(observation.get("value"))
     )
     if not has_observation:
@@ -284,8 +303,15 @@ def check_material_gate(session: dict[str, Any]) -> list[dict[str, Any]]:
         numeric_valid = all(finite_number(value) for value in numeric)
         values = [float(cast(int | float, value)) for value in numeric] if numeric_valid else []
         panel_valid = panel_valid and numeric_valid and all(value >= 0 for value in values)
+        panel_valid = panel_valid and len(values) == 3 and 0.0 <= values[0] <= 1.0 and 0.0 <= values[1] <= 10.0
         panel_valid = panel_valid and teaching_observation.get("country") == shock_data.get("teaching_country")
-        panel_valid = panel_valid and teaching_observation.get("year") == shock_data.get("teaching_year")
+        panel_valid = (
+            panel_valid
+            and _nonbool_int(teaching_observation.get("year"))
+            and teaching_observation.get("year") == shock_data.get("teaching_year")
+        )
+        obs_industry = teaching_observation.get("industry")
+        panel_valid = panel_valid and (obs_industry is None or obs_industry == "" or _nonempty_str(obs_industry))
         panel_valid = panel_valid and teaching_observation.get("version") == TEACHING_VERSION
         panel_valid = panel_valid and len(values) == 3 and math.isclose(values[2], values[0] * values[1], abs_tol=1e-12)
     else:
