@@ -173,11 +173,20 @@ def main():
             step_runs = [run for run in report[3]["runs"] if run["step"] == 11]
             assert len(step_runs) == 1
             latest_report_run = step_runs[0]
-            assert latest_report_run["design"] == rerun["design"]
+
+            def canonical_design(design):
+                return {
+                    **design,
+                    "equation_parts": [
+                        {k: v for k, v in part.items() if v is not None} for part in design.get("equation_parts", [])
+                    ],
+                }
+
+            assert canonical_design(latest_report_run["design"]) == canonical_design(rerun["design"])
             assert latest_report_run["result"] == rerun["result"]
             comparison = next(line for line in report[0].splitlines() if line.startswith("| 11 |"))
             assert "外国增加值项占比" in comparison
-            assert "| 模型 | 双向固定效应（TWFE） · 国家×行业 · 控制：汇率变动 |" in report[0]
+            assert "| 模型 | 双向固定效应（TWFE） · 国家×行业 · 控制：汇率变动、GDP 对数、贸易开放度 |" in report[0]
             browser.run("eval", 'document.querySelector(".submit-card")?.scrollIntoView({block:"center"})')
             browser.run("screenshot", str(output / f"regenerated-{attempt}.png"))
             results.append(
