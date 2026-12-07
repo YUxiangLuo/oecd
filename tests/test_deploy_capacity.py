@@ -117,9 +117,30 @@ def test_capacity_configuration_rejects_nonpositive_request_limits(monkeypatch, 
 
 def test_nginx_lets_course_readings_embed_and_revalidates_index():
     nginx = (ROOT / "deploy" / "nginx-gvcsim.conf").read_text()
+    assert "include proxy_params" not in nginx
+    assert "listen 443 ssl;" in nginx and "listen [::]:443 ssl;" in nginx and "http2 on;" in nginx
+    for location in ("location /api/ {", "location = /health {", "location = /health/live {"):
+        block = nginx.split(location, 1)[1].split("}", 1)[0]
+        assert block.count("proxy_set_header Host $http_host;") == 1
+        assert block.count("proxy_set_header X-Real-IP $remote_addr;") == 1
+        assert block.count("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;") == 1
+        assert block.count("proxy_set_header X-Forwarded-Proto https;") == 1
+
+    assets = nginx.split("location ^~ /assets/ {", 1)[1].split("}", 1)[0]
+    assert 'add_header Cache-Control "public, immutable";' in assets
+    assert 'add_header Cache-Control "public, immutable" always;' not in assets
+    assert "Strict-Transport-Security" in assets and "frame-ancestors 'none'" in assets
+
     readings = nginx.split("location ^~ /readings/ {", 1)[1].split("}", 1)[0]
-    # The reading library previews PDFs with <object>; frame-ancestors 'none' would blank them.
-    assert "frame-ancestors 'self'" in readings
+    # The reading library previews PDFs with <object>; frame-ancestors 'none' would blank them,
+    # while all other CSP directives must still match the server-level policy.
+    expected_readings_csp = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+        "frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+    )
+    assert f'add_header Content-Security-Policy "{expected_readings_csp}" always;' in readings
+
     spa = nginx.split("location / {", 1)[1].split("}", 1)[0]
     assert 'add_header Cache-Control "no-cache" always;' in spa
     # A location-level add_header drops server-level headers, so the page CSP must be repeated.

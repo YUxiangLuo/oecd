@@ -36,6 +36,24 @@ def main():
         # An account may have saved other steps (step 1 records a cell on its first visit) before step 15.
         return row[0].get("steps", {}).get("15", {}).get("data", {}).get("research_question") if row else None
 
+    conflict_reload_button = "重新载入（清除待保存草稿）"
+
+    def fill_question(browser, value):
+        browser.run("eval", 'document.querySelector("textarea")?.scrollIntoView({block:"center"})')
+        browser.run("focus", "textarea")
+        browser.run("fill", "textarea", value)
+
+    def reload_conflict(browser, expected):
+        browser.button(conflict_reload_button)
+        assert "重新载入会清除本页待保存草稿" in browser.run("dialog", "status")
+        browser.run("dialog", "accept")
+        browser.run(
+            "wait",
+            "--fn",
+            f"!document.body?.innerText.includes({json.dumps(conflict_reload_button)})"
+            f' && document.querySelector("textarea")?.value === {json.dumps(expected)}',
+        )
+
     def wait_stored(username, value):
         deadline = time.monotonic() + 15
         while stored(username) != value and time.monotonic() < deadline:
@@ -58,7 +76,7 @@ def main():
         browser = Browser(first)
         try:
             browser.login(base, first, password)
-            browser.run("fill", "textarea", "initial")
+            fill_question(browser, "initial")
             wait_stored(first, "initial")
             for _ in range(2):
                 browser.run("tab", "new", base + "/?step=15")
@@ -70,34 +88,31 @@ def main():
                 browser.run("fill", "#login-pass", password)
                 browser.run("click", 'button[type="submit"]')
                 browser.dismiss_intro()
-                browser.run("wait", "textarea")
+                browser.run("wait", "--fn", 'document.querySelector("textarea")?.value === "initial"')
             browser.run("tab", "t1")
-            browser.run("fill", "textarea", "first committed")
+            fill_question(browser, "first committed")
             wait_stored(first, "first committed")
             for tab in ("t2", "t3"):
                 browser.run("tab", tab)
-                browser.run("fill", "textarea", "stale " + tab)
-                browser.run("wait", "--text", "载入服务器版本")
+                fill_question(browser, "stale " + tab)
+                browser.run("wait", "--text", conflict_reload_button)
                 assert browser.value() == "stale " + tab
             browser.run("tab", "t2")
-            browser.button("载入服务器版本")
-            browser.run("wait", "--fn", 'document.querySelector("textarea").value==="first committed"')
-            browser.run("fill", "textarea", "second committed")
+            reload_conflict(browser, "first committed")
+            fill_question(browser, "second committed")
             wait_stored(first, "second committed")
             browser.run("tab", "t3")
-            browser.button("载入服务器版本")
-            browser.run("wait", "--fn", 'document.querySelector("textarea").value==="second committed"')
-            browser.run("fill", "textarea", "third committed")
+            reload_conflict(browser, "second committed")
+            fill_question(browser, "third committed")
             wait_stored(first, "third committed")
             browser.run("tab", "t1")
-            browser.run("fill", "textarea", "first stale again")
-            browser.run("wait", "--text", "载入服务器版本")
-            browser.button("载入服务器版本")
-            browser.run("wait", "--fn", 'document.querySelector("textarea").value==="third committed"')
+            fill_question(browser, "first stale again")
+            browser.run("wait", "--text", conflict_reload_button)
+            reload_conflict(browser, "third committed")
             results.append({"case": "SYNC-03-three-tabs", "attempt": attempt, "passed": True})
             print(json.dumps(results[-1]), flush=True)
             request(proxy, "POST", "/__fault/arm", {"phase": "before", "action": "pass"})
-            browser.run("fill", "textarea", "pending old account")
+            fill_question(browser, "pending old account")
             deadline = time.monotonic() + 10
             while request(proxy, "GET", "/__fault/status")[1]["phase"] != "before" and time.monotonic() < deadline:
                 time.sleep(0.02)
@@ -144,7 +159,7 @@ def main():
             browser.run("tab", "t2")
             browser.run("wait", "textarea")
             assert browser.value() == ""
-            browser.run("fill", "textarea", "new account evidence")
+            fill_question(browser, "new account evidence")
             wait_stored(second, "new account evidence")
             assert stored(first) == "third committed"
             browser.run("screenshot", str(output / f"account-switch-{attempt}.png"))

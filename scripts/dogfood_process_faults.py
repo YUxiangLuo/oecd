@@ -175,7 +175,15 @@ def main():
             api = start()
             _, restored = request(base, "GET", "/api/classroom/session", token=token)
             assert restored["session"] == newer
-            assert request(base, "PUT", "/api/classroom/session", payload, token)[0] == 409
+            repeat_status, repeat_saved = request(base, "PUT", "/api/classroom/session", payload, token)
+            assert repeat_status == 200 and repeat_saved["updated_at"] == restored["updated_at"]
+            stale_other = {
+                "session": {**initial, "steps": {"15": {"data": {"research_question": "conflicting stale write"}}}},
+                "base_updated_at": saved["updated_at"],
+            }
+            assert request(base, "PUT", "/api/classroom/session", stale_other, token)[0] == 409
+            _, after_stale = request(base, "GET", "/api/classroom/session", token=token)
+            assert after_stale["session"] == newer and after_stale["updated_at"] == restored["updated_at"]
             results.append({"case": "FAIL-01-kill-after-commit", "attempt": attempt, "passed": True})
             print(json.dumps(results[-1]), flush=True)
     finally:

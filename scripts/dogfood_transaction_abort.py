@@ -62,7 +62,7 @@ def main():
                         victim = observer.execute(
                             "SELECT pid FROM pg_stat_activity WHERE datname=current_database()"
                             " AND wait_event_type='Lock' AND %s = ANY(pg_blocking_pids(pid))"
-                            " AND query LIKE 'UPDATE experiment_sessions%%'",
+                            " AND query LIKE 'INSERT INTO experiment_sessions%%'",
                             (holder.info.backend_pid,),
                         ).fetchone()
                         if victim:
@@ -76,8 +76,10 @@ def main():
                 holder.rollback()
             status, after = request(base, "GET", "/api/classroom/session", token=token)
             assert status == 200 and after["session"] == initial and after["updated_at"] == saved["updated_at"]
-            status, after = request(base, "PUT", "/api/classroom/session", payload, token)
-            assert status == 200 and after["session"] == latest
+            status, saved_latest = request(base, "PUT", "/api/classroom/session", payload, token)
+            assert status == 200 and saved_latest["updated_at"] and saved_latest["updated_at"] != saved["updated_at"]
+            status, after = request(base, "GET", "/api/classroom/session", token=token)
+            assert status == 200 and after["session"] == latest and after["updated_at"] == saved_latest["updated_at"]
         results.append({"case": "FAIL-01-abort-uncommitted-transaction", "attempt": attempt, "passed": True})
         print(json.dumps(results[-1]), flush=True)
     target = Path(os.environ["GVCSIM_E2E_ARTIFACT_DIR"])

@@ -105,12 +105,34 @@ def main():
             )
         content, _ = check("invalid-input-does-not-save", {200}, "GET", "/api/classroom/session", token=student)
         assert json.loads(content)["updated_at"] is None
-        body = {"session": session, "base_updated_at": None}
+        bodies = [
+            {
+                "session": {**session, "steps": {"15": {"data": {"research_question": f"concurrent-first-{index}"}}}},
+                "base_updated_at": None,
+            }
+            for index in range(8)
+        ]
         with ThreadPoolExecutor(max_workers=8) as pool:
-            responses = list(pool.map(lambda _: request("PUT", "/api/classroom/session", body, student), range(8)))
+            responses = list(pool.map(lambda body: request("PUT", "/api/classroom/session", body, student), bodies))
         codes = sorted(response[0] for response in responses)
         assert codes == [200] + [409] * 7, codes
-        results.append({"case": "eight-concurrent-first-saves", "statuses": codes, "passed": True})
+        winner_index, winner_response = next(
+            (index, response) for index, response in enumerate(responses) if response[0] == 200
+        )
+        winner_body = bodies[winner_index]
+        winner_updated_at = json.loads(winner_response[1])["updated_at"]
+        repeat_status, repeat_content, _, _ = request("PUT", "/api/classroom/session", winner_body, student)
+        assert repeat_status == 200 and json.loads(repeat_content)["updated_at"] == winner_updated_at
+        stored_content, _ = check("first-save-winner-persisted", {200}, "GET", "/api/classroom/session", token=student)
+        assert json.loads(stored_content)["session"] == winner_body["session"]
+        results.append(
+            {
+                "case": "eight-concurrent-first-saves",
+                "statuses": codes,
+                "idempotent_repeat": repeat_status,
+                "passed": True,
+            }
+        )
         with ThreadPoolExecutor(max_workers=16) as pool:
             responses = list(pool.map(lambda _: request("GET", "/api/meta", token=student), range(32)))
         assert all(response[0] == 200 for response in responses)
