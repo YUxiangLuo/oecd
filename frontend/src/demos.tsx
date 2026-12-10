@@ -1327,22 +1327,39 @@ export function betweennessExamplePair(pairs: readonly BetweennessPair[]): Betwe
   return best;
 }
 
-// 重建一条经过 v 的最短路径（s → … → v → … → t），用于高亮演示
-function samplePathThrough(v: string, pair: BetweennessPair | null, C: ReturnType<typeof computeCentrality>): string[] {
-  if (!pair) return [];
-  // 回溯 to<-…<-from 的一条最短路径
-  const half = (from: string, to: string): string[] | null => {
-    const path: string[] = [to];
-    let cur = to;
-    while (cur !== from) {
-      const p = C.preds[from][cur][0];
-      if (p === undefined) return null;
-      path.push(p); cur = p;
+// 重建所有经过 v 的最短路径（s → … → v → … → t）的节点与有向边集合，用于高亮演示
+export function shortestPathsThrough(
+  v: string,
+  pair: BetweennessPair | null,
+  C: ReturnType<typeof computeCentrality>,
+): { nodes: Set<string>; edges: Set<string> } {
+  const nodes = new Set<string>();
+  const edges = new Set<string>();
+  if (!pair) return { nodes, edges };
+  const collectHalf = (from: string, to: string): boolean => {
+    const reached = new Set<string>([to]);
+    const stack: string[] = [to];
+    const halfEdges: [string, string][] = [];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (cur === from) continue;
+      for (const pred of C.preds[from][cur] ?? []) {
+        halfEdges.push([pred, cur]);
+        if (!reached.has(pred)) {
+          reached.add(pred);
+          stack.push(pred);
+        }
+      }
     }
-    return path.reverse();
+    if (!reached.has(from)) return false;
+    reached.forEach((node) => nodes.add(node));
+    halfEdges.forEach(([a, b]) => edges.add(ekey(a, b)));
+    return true;
   };
-  const p1 = half(pair.source, v), p2 = half(v, pair.target);
-  return p1 && p2 ? [...p1, ...p2.slice(1)] : [];
+  if (!collectHalf(pair.source, v) || !collectHalf(v, pair.target)) {
+    return { nodes: new Set<string>(), edges: new Set<string>() };
+  }
+  return { nodes, edges };
 }
 
 /** A pair's share as written in the breakdown: "1", or "1/2 = 0.5". */
@@ -1418,9 +1435,11 @@ export function NetworkCentralityDemo() {
 
   const betweennessPairs = betweennessPairsFrom(sel, C);
   const examplePair = betweennessExamplePair(betweennessPairs);
-  const pathNodes = mode === "betweenness" ? samplePathThrough(sel, examplePair, C) : [];
-  const pathEdges = new Set<string>();
-  for (let i = 0; i + 1 < pathNodes.length; i++) pathEdges.add(ekey(pathNodes[i], pathNodes[i + 1]));
+  const betweennessHighlight = mode === "betweenness"
+    ? shortestPathsThrough(sel, examplePair, C)
+    : { nodes: new Set<string>(), edges: new Set<string>() };
+  const pathNodes = betweennessHighlight.nodes;
+  const pathEdges = new Set<string>(betweennessHighlight.edges);
   const distancePaths = NET_NODES.filter((node) => node.id !== sel).map((node) => ({
     target: node.id,
     distance: C.dist[sel][node.id],
@@ -1557,7 +1576,7 @@ export function NetworkCentralityDemo() {
           {NET_NODES.map((n) => {
             const isSel = n.id === sel;
             const isNeighbor = mode === "degree" && neighbors.has(n.id);
-            const onPath = mode !== "degree" && (mode === "closeness" || pathNodes.includes(n.id));
+            const onPath = mode !== "degree" && (mode === "closeness" || pathNodes.has(n.id));
             const val = networkDemoMetricValue(n.id, mode, C);
             const r = nodeRadius(n.id);
             const accessibleName = networkDemoNodeAccessibleName(n, mode, val, isSel);
@@ -1632,7 +1651,7 @@ export function NetworkCentralityDemo() {
                 <b>{networkDemoMetricText(C.bet[sel], "betweenness")}</b>
               </div>
               <p className="ndp-note">
-                {examplePair && pathNodes.length >= 3
+                {examplePair && pathNodes.size >= 3
                   ? <>{betweennessExampleSentence(examplePair, sel)}经过它的最短路线越多，介数越高；但这不说明它是经济瓶颈。</>
                   : C.bet[sel] === 0
                     ? <>{selNode.label}（{sel}）不在其他节点之间的任何最短路线上，介数为 0。</>

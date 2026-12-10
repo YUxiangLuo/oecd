@@ -329,4 +329,25 @@ describe("OverviewTab", () => {
       spies.forEach((spy) => spy.mockRestore());
     }
   });
+
+  test("grading donut omits green arc at 0% graded and draws amber pending arc", async () => {
+    const students = [
+      makeStudent(1, { report_state: "pending", score: null }),
+      makeStudent(2, { report_state: "pending", score: null }),
+    ];
+    const spies = [
+      spyOn(api.classroom, "students").mockResolvedValue({ students }),
+      spyOn(api.classroom, "semesters").mockResolvedValue({ semesters: semestersFixture }),
+      spyOn(api, "steps").mockResolvedValue({ stages: {}, steps: [] }),
+    ];
+    try {
+      const view = render(<OverviewTab />);
+      const svg = await view.findByRole("img", { name: "已评阅 0 份，待评阅 2 份，共提交 2 份" });
+      const strokes = Array.from(svg.querySelectorAll("circle")).map((el) => el.getAttribute("stroke"));
+      expect(strokes).toContain("#eda100");
+      expect(strokes).not.toContain("#12a150");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
 });

@@ -703,6 +703,7 @@ main.content:focus, .report-body:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1
   border-radius: 8px; box-shadow: 0 4px 16px rgba(20, 24, 40, 0.08);
 }
 .network-toolbar label { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+.network-toolbar > .labeled-control { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .network-toolbar select {
   height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid #dfe3ec;
   background: #fff; color: #303747; font-size: 12px; font-family: inherit;

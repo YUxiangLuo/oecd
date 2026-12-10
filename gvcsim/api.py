@@ -74,7 +74,22 @@ async def lifespan(_app: FastAPI):
         await anyio.to_thread.run_sync(classroom_db.shutdown)
 
 
-app = FastAPI(title="基于全球生产网络的国际供应链冲击虚拟仿真系统 API", version="0.2.0", lifespan=lifespan)
+def api_docs_urls(*, is_production: bool = app_config.IS_PRODUCTION) -> tuple[str | None, str | None, str | None]:
+    """Return (docs_url, redoc_url, openapi_url); disable unauthenticated docs in production."""
+    if is_production:
+        return (None, None, None)
+    return ("/docs", "/redoc", "/openapi.json")
+
+
+_docs_url, _redoc_url, _openapi_url = api_docs_urls()
+app = FastAPI(
+    title="基于全球生产网络的国际供应链冲击虚拟仿真系统 API",
+    version="0.2.0",
+    lifespan=lifespan,
+    docs_url=_docs_url,
+    redoc_url=_redoc_url,
+    openapi_url=_openapi_url,
+)
 
 
 @app.exception_handler(regression_service.RegressionRateLimited)

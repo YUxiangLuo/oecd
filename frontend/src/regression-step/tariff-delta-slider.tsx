@@ -100,11 +100,15 @@ export function computeTariffDelta({
   const ciHigh = hasCi ? coefficient.ci_high! * scale * xPoints : null;
   const bounds: [number, number] | null = ciLow != null && ciHigh != null ? [ciLow, ciHigh] : null;
 
-  const digits = clampedTau === 0 ? (kind === "share" ? 2 : kind === "position" || kind === "length" ? 4 : 2)
+  const isZeroExposure = xPoints === 0;
+  const digits = isZeroExposure ? (kind === "share" ? 2 : kind === "position" || kind === "length" ? 4 : 2)
     : estimateDigits(kind, delta, bounds);
-  const deltaFormatted = clampedTau === 0 ? withCountUnit((0).toFixed(digits), kind) : withCountUnit(signed(delta, digits), kind);
+  const zeroText = (0).toFixed(digits);
+  const deltaFormatted = isZeroExposure ? withCountUnit(zeroText, kind) : withCountUnit(signed(delta, digits), kind);
   const ciText = bounds
-    ? withCountUnit(`[${signed(bounds[0], digits)}, ${signed(bounds[1], digits)}]`, kind)
+    ? isZeroExposure
+      ? withCountUnit(`[${zeroText}, ${zeroText}]`, kind)
+      : withCountUnit(`[${signed(bounds[0], digits)}, ${signed(bounds[1], digits)}]`, kind)
     : null;
 
   const perPointText = perPointReading(outcome, coefficient, {
@@ -116,14 +120,18 @@ export function computeTariffDelta({
   const sdDelta = sdPerPoint == null ? null : sdPerPoint * xPoints;
   let sdText: string | null = null;
   if (sdDelta != null && Number.isFinite(sdDelta)) {
-    const sdBounds: [number, number] | null = hasCi && response.result.depvar_within_std
-      ? [
-        standardizedEffect(coefficient.ci_low!, response.result.depvar_within_std)! * xPoints,
-        standardizedEffect(coefficient.ci_high!, response.result.depvar_within_std)! * xPoints,
-      ]
-      : null;
-    const sdDigits = standardizedDigits(sdDelta, sdBounds);
-    sdText = `${clampedTau === 0 ? (0).toFixed(sdDigits) : signed(sdDelta, sdDigits)} 个标准差`;
+    if (isZeroExposure) {
+      sdText = "0.00 个标准差";
+    } else {
+      const sdBounds: [number, number] | null = hasCi && response.result.depvar_within_std
+        ? [
+          standardizedEffect(coefficient.ci_low!, response.result.depvar_within_std)! * xPoints,
+          standardizedEffect(coefficient.ci_high!, response.result.depvar_within_std)! * xPoints,
+        ]
+        : null;
+      const sdDigits = standardizedDigits(sdDelta, sdBounds);
+      sdText = `${signed(sdDelta, sdDigits)} 个标准差`;
+    }
   }
 
   return {
