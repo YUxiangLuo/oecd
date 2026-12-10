@@ -15,6 +15,7 @@ import {
   networkThresholdAriaValueText,
   nextNetworkNode,
   REGION_RING_GAP,
+  selectNonOverlappingLabels,
   separateRegionRings,
   thresholdedNetworkModel,
 } from "./trade-network";
@@ -328,6 +329,34 @@ describe("network region layout", () => {
         const other = anchors[j];
         expect(Math.hypot(anchor.x - other.x, anchor.y - other.y)).toBeGreaterThanOrEqual(anchor.ring + other.ring + REGION_RING_GAP - 0.1);
       }
+    }
+  });
+
+  test("focus label selection drops overlapping lower-priority neighbors and keeps threshold % grouped with slider", () => {
+    const pos = {
+      CHN: { x: 200, y: 120, ox: 0, oy: -1 },
+      DEU: { x: 500, y: 300, ox: 0, oy: 1 },
+      DNK: { x: 506, y: 302, ox: 0, oy: 1 },
+      USA: { x: 300, y: 400, ox: -1, oy: 0 },
+    };
+    const kept = selectNonOverlappingLabels(["CHN", "DEU", "DNK", "USA"], pos, () => 6);
+    expect(kept.has("CHN")).toBe(true);
+    expect(kept.has("DEU")).toBe(true);
+    expect(kept.has("DNK")).toBe(false);
+    expect(kept.has("USA")).toBe(true);
+
+    try {
+      const view = render(createElement(NetworkViz, {
+        data: {
+          nodes: ["CHN", "USA"].map((country) => ({ country, gvc_production_share: 0.2 })),
+          edges: [{ source: "CHN", target: "USA", flow: 100 }],
+        },
+      }));
+      const slider = view.getByRole("slider");
+      const control = slider.closest(".labeled-control");
+      expect(control?.querySelector("b")?.textContent).toBe("15%");
+    } finally {
+      cleanup();
     }
   });
 });

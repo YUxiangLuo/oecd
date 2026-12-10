@@ -119,6 +119,37 @@ function seqColor(value: number, max: number) {
   return SEQ[idx];
 }
 
+/** Select non-overlapping labels in priority order so dense focus rings stay readable without hiding major partners. */
+export function selectNonOverlappingLabels(
+  candidates: readonly string[],
+  pos: Record<string, { x: number; y: number; ox: number; oy: number }>,
+  radiusOf: (country: string) => number,
+): Set<string> {
+  const placed: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  const kept = new Set<string>();
+  const padX = 3;
+  const padY = 2;
+  const textH = 12;
+  for (const c of candidates) {
+    if (kept.has(c)) continue;
+    const p = pos[c];
+    if (!p) continue;
+    const r = radiusOf(c);
+    const lx = p.x + p.ox * (r + 7);
+    const ly = p.y + p.oy * (r + 9) + 4;
+    const textW = Math.max(24, c.length * 7.8);
+    const anchor = p.ox > 0.35 ? "start" : p.ox < -0.35 ? "end" : "middle";
+    const x1 = (anchor === "start" ? lx : anchor === "end" ? lx - textW : lx - textW / 2) - padX;
+    const x2 = x1 + textW + padX * 2;
+    const y1 = ly - 10 - padY;
+    const y2 = y1 + textH + padY * 2;
+    if (placed.some((box) => x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1)) continue;
+    placed.push({ x1, y1, x2, y2 });
+    kept.add(c);
+  }
+  return kept;
+}
+
 /** Room left between two regions' rings: the largest node (radius 14.5) next to the largest click target (20.5). */
 export const REGION_RING_GAP = 40;
 /** Kept between a ring and the canvas edge, for the outermost node and its label. */
@@ -314,7 +345,7 @@ export function NetworkViz({
         const r = list.length === 1 ? 0 : ring * (inner ? 0.62 : 1);
         pos[c] = {
           x: ax + Math.cos(t) * r, y: ay + Math.sin(t) * r,
-          // 内环节点朝内挪标签会撞外环,统一朝外;单节点区域沿画布中心向外
+          // 内环节点朝外挪标签会撞外环,改为朝内;单节点区域沿画布中心向外
           ox: list.length === 1 ? Math.cos(a) : Math.cos(t) * (inner ? -1 : 1),
           oy: list.length === 1 ? Math.sin(a) : Math.sin(t) * (inner ? -1 : 1),
         };
@@ -348,6 +379,18 @@ export function NetworkViz({
   // the dialog may move another node under the pointer; that must not change focus.
   const focus = selected ?? hovered;
   const adj = focus ? new Set([focus, ...(neighbors[focus] ?? []).map((neighbor) => neighbor.c)]) : null;
+  const nodeRadius = (c: string) => nodeEncodingModel.nodes[c]?.radius ?? 3.5;
+  const focusLabeled = focus
+    ? selectNonOverlappingLabels(
+      [
+        focus,
+        ...(hovered && hovered !== focus && adj?.has(hovered) ? [hovered] : []),
+        ...(neighbors[focus] ?? []).map((neighbor) => neighbor.c),
+      ],
+      pos,
+      nodeRadius,
+    )
+    : null;
   if (data.nodes.length === 0 && data.edges.length === 0) {
     return (
       <div style={cardStyle} role="status" aria-live="polite">
@@ -373,7 +416,6 @@ export function NetworkViz({
   }
   const hasUnavailableContext = Object.keys(pos).some((country) => !hasSelectedMetrics(country));
   const metricMeta = Object.fromEntries(NETWORK_METRICS.map((m) => [m.key, m])) as Record<NetworkMetric, typeof NETWORK_METRICS[number]>;
-  const nodeRadius = (country: string) => nodeEncodingModel.nodes[country]?.radius ?? 3.5;
   const nodeColor = (country: string) => nodeEncodingModel.nodes[country]?.color ?? NETWORK_UNAVAILABLE_COLOR;
   const tooltipLines = (c: string): [string, string][] => [
     ["", `${countryLabel(c)} · 预设地理区域：${REGIONS[REGION_OF[c] ?? 5]}`],
@@ -461,19 +503,21 @@ export function NetworkViz({
         </LabeledControl>
         <LabeledControl label="显示比例（相对最大边流量）">
           {(id) => (
-            <input
-              id={id}
-              type="range"
-              min={0}
-              max={0.5}
-              step={0.01}
-              value={edgeThreshold}
-              aria-valuetext={networkThresholdAriaValueText(edgeThreshold)}
-              onChange={(e) => setEdgeThreshold(Number(e.target.value))}
-            />
+            <>
+              <input
+                id={id}
+                type="range"
+                min={0}
+                max={0.5}
+                step={0.01}
+                value={edgeThreshold}
+                aria-valuetext={networkThresholdAriaValueText(edgeThreshold)}
+                onChange={(e) => setEdgeThreshold(Number(e.target.value))}
+              />
+              <b>{(edgeThreshold * 100).toFixed(0)}%</b>
+            </>
           )}
         </LabeledControl>
-        <b>{(edgeThreshold * 100).toFixed(0)}%</b>
         <button
           type="button"
           onClick={() => setEdgeThreshold((current) => current === 0 ? DEFAULT_NETWORK_EDGE_THRESHOLD : 0)}
@@ -537,7 +581,7 @@ export function NetworkViz({
             const col = nodeColor(c);
             const unavailable = !hasSelectedMetrics(c);
             const dim = adj ? !adj.has(c) : false;
-            const labeled = focus ? adj!.has(c) : topLabeled.has(c);
+            const labeled = focusLabeled ? focusLabeled.has(c) : topLabeled.has(c);
             return (
               <g
                 key={c}

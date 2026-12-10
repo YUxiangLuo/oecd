@@ -508,3 +508,19 @@ def test_deleted_classroom_endpoints_return_404(teaching_db):
         assert student.get(f"/api/classroom/{path}").status_code == 404
     assert student.post("/api/classroom/workspace/reset", json={"confirmation": "清空当前实验"}).status_code == 404
     assert teacher.get("/api/classroom/classes").status_code == 405
+
+
+def test_production_mode_disables_openapi_and_docs():
+    from fastapi import FastAPI
+
+    docs_url, redoc_url, openapi_url = api_module.api_docs_urls(is_production=True)
+    prod_app = FastAPI(docs_url=docs_url, redoc_url=redoc_url, openapi_url=openapi_url)
+    prod_client = TestClient(prod_app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert prod_client.get(path).status_code == 404
+
+    docs_url, redoc_url, openapi_url = api_module.api_docs_urls(is_production=False)
+    dev_app = FastAPI(docs_url=docs_url, redoc_url=redoc_url, openapi_url=openapi_url)
+    dev_client = TestClient(dev_app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert dev_client.get(path).status_code == 200

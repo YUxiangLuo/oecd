@@ -691,6 +691,31 @@ describe("Step 5 betweenness example (round 10)", () => {
     expect(text).toContain("其中 1 条经过 CHN");
     expect(text).not.toContain("最短路线要经过 CHN");
     expect(view.getByRole("table", { name: "节点 CHN 的介数：每一对起点和终点计入的份额" })).toBeTruthy();
+    const chnEdges = Object.fromEntries(
+      Array.from(view.container.querySelectorAll<SVGGElement>(".net-demo-edge")).map((g) => [
+        g.getAttribute("data-edge")!,
+        g.querySelector("line")?.getAttribute("stroke"),
+      ]),
+    );
+    expect(chnEdges["USA→DEU"]).toBe("#4b47e0");
+    expect(chnEdges["DEU→CHN"]).toBe("#4b47e0");
+    expect(chnEdges["CHN→KOR"]).toBe("#4b47e0");
+    expect(chnEdges["DEU→JPN"]).toBe("#d8dbe6");
+    expect(chnEdges["JPN→KOR"]).toBe("#d8dbe6");
+
+    // Switching to DEU highlights both equal-length shortest USA -> KOR routes (via CHN and via JPN).
+    fireEvent.click(view.getByRole("button", { name: /^德（DEU）/ }));
+    const deuEdges = Object.fromEntries(
+      Array.from(view.container.querySelectorAll<SVGGElement>(".net-demo-edge")).map((g) => [
+        g.getAttribute("data-edge")!,
+        g.querySelector("line")?.getAttribute("stroke"),
+      ]),
+    );
+    expect(deuEdges["USA→DEU"]).toBe("#4b47e0");
+    expect(deuEdges["DEU→CHN"]).toBe("#4b47e0");
+    expect(deuEdges["CHN→KOR"]).toBe("#4b47e0");
+    expect(deuEdges["DEU→JPN"]).toBe("#4b47e0");
+    expect(deuEdges["JPN→KOR"]).toBe("#4b47e0");
   });
 });
 

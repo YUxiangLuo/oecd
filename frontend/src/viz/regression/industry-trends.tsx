@@ -250,7 +250,7 @@ function fmtObservedChange(value: number | null, deltaUnit: "pp" | "pct_change" 
 
 function fmtObservedChangeShort(value: number | null, deltaUnit: "pp" | "pct_change" | "length"): string {
   if (value === null || !Number.isFinite(value)) return "—";
-  if (deltaUnit === "pp") return fmtSigned(value * 100, 1, "pp");
+  if (deltaUnit === "pp") return fmtSigned(value * 100, 1);
   if (deltaUnit === "pct_change") {
     const fixed = stripNegativeZero(Math.abs(value * 100).toFixed(1));
     if (fixed === "0" || fixed === "0.0") return "0%";

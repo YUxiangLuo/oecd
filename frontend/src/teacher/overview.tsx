@@ -255,12 +255,27 @@ function GradingDonut({ total, submitted, graded }: { total: number; submitted: 
   const r = 52;
   const c = 2 * Math.PI * r;
   const gradedLen = submitted > 0 ? (graded / submitted) * c : 0;
+  const pendingLen = submitted > 0 ? (pending / submitted) * c : 0;
   const pct = submitted > 0 ? Math.round((graded / submitted) * 100) : 0;
   return (
     <div className="donut-wrap">
       <svg viewBox="0 0 140 140" className="donut-svg" role="img" aria-label={`已评阅 ${graded} 份，待评阅 ${pending} 份，共提交 ${submitted} 份`}>
         <circle cx="70" cy="70" r={r} fill="none" stroke="#eef0f5" strokeWidth="16" />
-        {submitted > 0 && (
+        {pending > 0 && (
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="#eda100"
+            strokeWidth="16"
+            strokeLinecap="butt"
+            strokeDasharray={`${pendingLen} ${c - pendingLen}`}
+            strokeDashoffset={-gradedLen}
+            transform="rotate(-90 70 70)"
+          />
+        )}
+        {graded > 0 && (
           <circle
             cx="70"
             cy="70"
@@ -268,7 +283,7 @@ function GradingDonut({ total, submitted, graded }: { total: number; submitted: 
             fill="none"
             stroke="#12a150"
             strokeWidth="16"
-            strokeLinecap="round"
+            strokeLinecap="butt"
             strokeDasharray={`${gradedLen} ${c - gradedLen}`}
             transform="rotate(-90 70 70)"
           />

@@ -560,6 +560,8 @@ test("P2-09 & P2-11: TeachingIndustryTrendsPanel skips null delta_last bars and 
   const panel0 = screen.getByRole("tabpanel");
   expect(tabs[0].getAttribute("aria-controls")).toBe(panel0.id);
   expect(panel0.getAttribute("aria-labelledby")).toBe(tabs[0].id);
+  expect(panel0.textContent).toContain("前后期均值变化（个百分点）");
+  expect(panel0.textContent).not.toMatch(/\d\s*pp\b/);
 
   tabs[0].focus();
   fireEvent.keyDown(tabs[0], { key: "ArrowRight" });

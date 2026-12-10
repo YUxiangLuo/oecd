@@ -91,10 +91,18 @@ describe("Steps 11–14 post-run linear ΔY tariff slider", () => {
     expect(c25.sdText).toContain("个标准差");
     expect(c25.suppressed).toBe(false);
 
-    // At τ = 0%, X = 0 and ΔY = 0.
+    // At τ = 0%, X = 0 and ΔY = 0 (unsigned zero interval and 2-decimal SD).
     const c0 = computeTariffDelta({ outcome: "trade", response: shareResp, coefficient: coef, w: 0.8, tauPercent: 0 });
     expect(c0.xText).toBe("0");
     expect(c0.deltaText).toBe("0.00 个百分点");
+    expect(c0.ciText).toBe("[0.00, 0.00] 个百分点");
+    expect(c0.sdText).toBe("0.00 个标准差");
+
+    // Zero pre-shock US export share w = 0 also produces zero exposure even when τ > 0.
+    const w0 = computeTariffDelta({ outcome: "trade", response: shareResp, coefficient: coef, w: 0, tauPercent: 25 });
+    expect(w0.deltaText).toBe("0.00 个百分点");
+    expect(w0.ciText).toBe("[0.00, 0.00] 个百分点");
+    expect(w0.sdText).toBe("0.00 个标准差");
 
     // Length unit scales coef by 0.01 per 1 pp of X.
     const lengthResp = makeResponse({
@@ -106,6 +114,11 @@ describe("Steps 11–14 post-run linear ΔY tariff slider", () => {
     expect(cl.xText).toBe("20.00");
     expect(cl.deltaText).toBe("-0.3600 个长度单位");
     expect(cl.ciText).toBe("[-0.4000, -0.3200] 个长度单位");
+
+    const cl0 = computeTariffDelta({ outcome: "length", response: lengthResp, coefficient: lengthResp.result.cumulative!, w: 0.5, tauPercent: 0 });
+    expect(cl0.deltaText).toBe("0.0000 个长度单位");
+    expect(cl0.ciText).toBe("[0.0000, 0.0000] 个长度单位");
+    expect(cl0.sdText).toBe("0.00 个标准差");
   });
 
   test("selects taxed goods example with positive w and updates live on slider/chip/reset", () => {
