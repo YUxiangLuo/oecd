@@ -46,7 +46,7 @@
 - **复现步骤**：学生端 Step 9 → `全球贸易网络图` → `显示比例` 拖至 `2%` → 点击 `CHN` 打开 `大图模式`。
 - **实际表现**：欧洲区域环下方 `DEU` 附近，`DNK`、`CHE`、`AUT`、`POL` 标签直接堆叠成不可读文字团。
 - **精确根因**：[trade-network.tsx](../frontend/src/viz/views/trade-network.tsx#L304-L320)、[L349-L350](../frontend/src/viz/views/trade-network.tsx#L349-L350)、[L540](../frontend/src/viz/views/trade-network.tsx#L540) 及 [L608-L614](../frontend/src/viz/views/trade-network.tsx#L608-L614)。L540 在聚焦态对全部可见邻接节点无差别标注（`const labeled = focus ? adj!.has(c) : topLabeled.has(c)`）且缺少碰撞避让；同时欧洲 35 节点双环在 L318–319 用 `(inner ? -1 : 1)` 将 17 个内环节点标签推向圆心（`r≈50px`，与 L317 注释相反），进一步压缩空间。
-- **修复建议与注意事项**：聚焦态下仅常驻标注流量 Top-K 邻接节点（其余悬停显示），或引入二维标签碰撞避让/径向引线。**注意**：不可仅将 L318–319 的 `-1` 翻转为 `+1`，否则内环标签（`r≈67px`）会向外撞到外环节点（`r=108px`）。改动不影响 `trade-network.test.ts`。
+- **修复建议与注意事项**：聚焦态下仅常驻标注流量 Top-K 邻接节点（其余悬停显示），或引入二维标签碰撞避让/径向引线。**注意**：不可仅将 L318–319 的 `-1` 翻转为 `+1`，否则内环节点（圆周半径 `r≈67px`）的标签叠加 `nodeRadius + 7` 后会落到约 `r≈80–90px`，携文本宽度向外撞到外环节点（`r=108px`）。改动不影响 `trade-network.test.ts`。
 - **证据**：`dogfood-output/dogfood-20261207-demo/student-a/41d-step9-global-network-node-selected.png`
 
 ---
@@ -71,7 +71,7 @@
 - **复现步骤**：Step 11 跑完默认回归 → 将 `TariffDeltaSlider` 拖至 `0%`（注：快捷按钮为 `10%/25% 默认/40%/60%`，`0%` 通过拖动滑块达到）。
 - **实际表现**：显示 `模型隐含 ΔY：0.00 个百分点（约 0.0000 个标准差）` 与 `线性换算 95% 区间：[+0.00, +0.00] 个百分点`（`|sd| ≥ 0.1` 时按 2 位小数展示，如 `60%` 显示 `-20.78 个标准差`）。
 - **精确根因**：[tariff-delta-slider.tsx](../frontend/src/regression-step/tariff-delta-slider.tsx#L103-L127) 中 L103–105 已为 `clampedTau === 0` 处理主数值的无符号格式，但 L106–108 `ciText` 遗漏该分支导致 `signed(0)` 冠以 `+`；L125–126 调用共享 [regression-verdict.ts](../frontend/src/regression-verdict.ts#L203-L209) 的 `standardizedDigits(0, [0, 0])`，因 `bounds[0] === bounds[1] === 0` 耗尽差值循环而回退至 4 位小数。
-- **修复建议与防回归约束**：**仅在 `tariff-delta-slider.tsx` 局部处理 `clampedTau === 0`**：(1) `ciText` 必须用 `(0).toFixed(digits)`（不可写死 `0.00`，否则破坏 Step 13 长度/位置指标的 `digits = 4`）；(2) **切勿修改共享函数 `standardizedDigits()`**，以免破坏前端与后端 [report_common.py](../gvcsim/report_common.py#L263-L271)（`standardized_digits`）的跨端一致性约定，仅在滑块处对 `clampedTau === 0` 返回 `0.00` 即可（不破坏 `tariff-delta-slider.test.tsx:95-98`）。
+- **修复建议与防回归约束**：**仅在 `tariff-delta-slider.tsx` 局部按 `xPoints === 0`（覆盖 `clampedTau === 0` 与 `safeW === 0` 两种零暴露情形）统一处理**：(1) `digits`、`deltaFormatted` 与 `ciText` 均按零暴露分支处理，其中 `ciText` 必须用 `(0).toFixed(digits)`（不可写死 `0.00`，否则破坏 Step 13 长度/位置指标的 `digits = 4`）；(2) **切勿修改共享函数 `standardizedDigits()`**，以免破坏前端与后端 [report_common.py](../gvcsim/report_common.py#L263-L271)（`standardized_digits`）的跨端一致性约定，仅在滑块处对 `xPoints === 0` 返回 `0.00` 即可（不破坏 `tariff-delta-slider.test.tsx:95-98`）。
 - **证据**：实时 DOM 交互复核与源码核实（`student-b/` 未单独截取 `0%` 状态截图；`dogfood-output/dogfood-20261207-demo/student-b/04c-student04-step11-slider60.png` 为 `60%` 两位小数对照）。
 
 #### [P3-4] Step 10 真实 OECD 行业趋势图混用英文 `pp` 与中文 `个百分点`
@@ -93,7 +93,7 @@
 - **实际表现**：文案称 `例如 USA → KOR 的 2 条最短路线都要经过 DEU（已高亮）`；但 SVG 仅高亮其中 1 条路径（默认 `9/9` 状态高亮 `美→德→中→韩`；断开 `USA→DEU` 后的 `8/9` 状态高亮 `美→墨→德→中→韩`），另一条等长路径 `德→日→韩` 始终为灰色。
 - **精确根因**：[demos.tsx](../frontend/src/demos.tsx#L1330-L1363) 与 [L1419-L1423, L1560](../frontend/src/demos.tsx#L1419-L1423) 中 `samplePathThrough` 仅沿 `C.preds[from][cur][0]` 取首条前驱路径。
 - **修复建议与防回归约束**：**推荐方案**是将 L1419–1423 与 L1560 重构为遍历 `source→v→target` 全部等长最短前驱边的节点/边集合并一并高亮（0 单测冲突）；避免直接改写 `betweennessExampleSentence` 文案，以免破坏 `demos.test.tsx:672,681,691` 对示例句的断言。
-- **证据**：默认 `9/9` 见 `dogfood-output/dogfood-20261207-demo/student-a/25-step5-network-demo-before.png`，断开 `USA→DEU`（`8/9`）见 `dogfood-output/dogfood-20261207-demo/student-a/26-step5-network-demo-betweenness-toggled.png`。
+- **证据**：断开 `USA→DEU`（`8/9`）见 `dogfood-output/dogfood-20261207-demo/student-a/26-step5-network-demo-betweenness-toggled.png`；默认 `9/9` 状态的同类缺陷经源码 `demos.tsx:1330-1363` 复核成立（`student-a/25-step5-network-demo-before.png` 拍摄时停留在「度」标签，未单独截取默认 `9/9` 的「介数」标签画面）。
 
 #### [P3-7] 后端直连端口在生产模式下未关闭 FastAPI `/docs`、`/redoc` 与 `/openapi.json`（纵深防御）
 - **复现与核查方式**：在开发/演示实测端口 `:8000`（`IS_PRODUCTION=False`）未鉴权访问 `/docs`、`/redoc`、`/openapi.json` 均返回 `200`，源码核查确认生产模式同样未关闭。
